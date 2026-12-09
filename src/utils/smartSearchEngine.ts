@@ -192,6 +192,8 @@ export const DEFAULT_SMART_SEARCH_FILTERS: SmartSearchFilters = {
   monthMode: 'both',
 };
 
+export const PLANNING_YEARS = [2026, 2027] as const;
+
 export const ARABIC_MONTH_NAMES: Record<string, string> = {
   '01': 'يناير',
   '02': 'فبراير',
@@ -206,6 +208,34 @@ export const ARABIC_MONTH_NAMES: Record<string, string> = {
   '11': 'نوفمبر',
   '12': 'ديسمبر',
 };
+
+export function getYearMonthsList(year: number, order: 'asc' | 'desc' = 'asc'): string[] {
+  const list: string[] = [];
+  for (let m = 1; m <= 12; m++) {
+    list.push(`${year}-${String(m).padStart(2, '0')}`);
+  }
+  return order === 'desc' ? list.reverse() : list;
+}
+
+export function getAll2026And2027Months(
+  extraMonths: Iterable<string> = [],
+  order: 'asc' | 'desc' = 'desc'
+): string[] {
+  const monthSet = new Set<string>();
+  for (const y of PLANNING_YEARS) {
+    for (let m = 1; m <= 12; m++) {
+      monthSet.add(`${y}-${String(m).padStart(2, '0')}`);
+    }
+  }
+  for (const mk of extraMonths) {
+    if (mk && /^\d{4}-\d{2}$/.test(mk)) {
+      monthSet.add(mk);
+    }
+  }
+  return Array.from(monthSet).sort((a, b) =>
+    order === 'asc' ? a.localeCompare(b) : b.localeCompare(a)
+  );
+}
 
 export function formatMonthYearArabic(monthKey: string): string {
   if (!monthKey || monthKey === 'all') return 'كافة الشهور';
@@ -234,17 +264,18 @@ export function computeMonthlySummaryMap(orders: JobOrderPopulated[]): {
   availableMonths: string[];
   monthsMap: Record<string, MonthlyComparisonData>;
 } {
-  const monthSet = new Set<string>();
+  const extraMonths = new Set<string>();
+
   orders.forEach((o) => {
     const cIso = normalizeIsoDate(o.contract_date);
     const dIso = normalizeIsoDate(o.delivered_at || o.delivery_date);
-    if (cIso.length >= 7) monthSet.add(cIso.substring(0, 7));
-    if (dIso.length >= 7) monthSet.add(dIso.substring(0, 7));
+    if (cIso.length >= 7) extraMonths.add(cIso.substring(0, 7));
+    if (dIso.length >= 7) extraMonths.add(dIso.substring(0, 7));
     const schedIso = normalizeIsoDate(o.delivery_date);
-    if (schedIso.length >= 7) monthSet.add(schedIso.substring(0, 7));
+    if (schedIso.length >= 7) extraMonths.add(schedIso.substring(0, 7));
   });
 
-  const availableMonths = Array.from(monthSet).sort((a, b) => b.localeCompare(a));
+  const availableMonths = getAll2026And2027Months(extraMonths, 'desc');
   const monthsMap: Record<string, MonthlyComparisonData> = {};
 
   for (const m of availableMonths) {
@@ -302,15 +333,41 @@ export function detectMonthQueryFromText(query: string, availableMonths: string[
   const normQ = normalizeSearchText(query);
   if (!normQ) return null;
 
-  for (const m of availableMonths) {
+  const explicitYearMatch = normQ.match(/(?:^|\D)(202[4-9])(?:\D|$)/);
+  const explicitYear = explicitYearMatch ? explicitYearMatch[1] : null;
+
+  // Order candidate months:
+  // 1) If user explicitly mentioned a year (e.g. "نوفمبر 2027" or "2027-01"), prioritize that year
+  // 2) Otherwise prioritize current operational year (2026) first so "نوفمبر" resolves to "2026-11"
+  const prioritizedMonths = [...availableMonths].sort((a, b) => {
+    const ya = a.slice(0, 4);
+    const yb = b.slice(0, 4);
+    if (explicitYear) {
+      if (ya === explicitYear && yb !== explicitYear) return -1;
+      if (yb === explicitYear && ya !== explicitYear) return 1;
+    } else {
+      if (ya === '2026' && yb !== '2026') return -1;
+      if (yb === '2026' && ya !== '2026') return 1;
+    }
+    return b.localeCompare(a);
+  });
+
+  for (const m of prioritizedMonths) {
     const [year, monthNum] = m.split('-');
+    if (explicitYear && year !== explicitYear) continue;
+
+    const monthInt = parseInt(monthNum, 10);
     const monthName = normalizeSearchText(ARABIC_MONTH_NAMES[monthNum] || '');
+    const numericMonthRegex = new RegExp(`(?:^|\\s)شهر\\s*0?${monthInt}(?:\\s|$)`);
+
     if (
       (monthName && normQ.includes(monthName)) ||
       normQ.includes(m) ||
-      normQ.includes(`شهر ${parseInt(monthNum, 10)}`) ||
-      normQ.includes(`شهر ${monthNum}`) ||
+      numericMonthRegex.test(normQ) ||
       normQ.includes(`${monthNum}/${year}`) ||
+      normQ.includes(`${monthInt}/${year}`) ||
+      normQ.includes(`${year}/${monthNum}`) ||
+      normQ.includes(`${year}/${monthInt}`) ||
       normQ.includes(`${year}-${monthNum}`)
     ) {
       return m;

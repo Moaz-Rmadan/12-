@@ -1,3 +1,6 @@
+import type { FurnitureCategory, OrderBuildType } from '../utils/furnitureCatalog';
+import type { OrderCostSheet } from '../utils/costingEngine';
+
 export type OrderStatus = 'Draft' | 'قيد التشغيل' | 'تم التنفيذ' | 'تسليم';
 
 export type ProductionStage =
@@ -27,6 +30,10 @@ export interface JobOrder {
   order_number: string; // e.g. "JO-2026-101"
   customer_id: string;
   room_model_code: string; // e.g. "RM-BED-LUX-01"
+  category?: Exclude<FurnitureCategory, 'all'>;
+  sub_category?: string;
+  model_name?: string;
+  build_type?: OrderBuildType;
   contract_date: string; // YYYY-MM-DD
   delivery_date: string; // YYYY-MM-DD
   general_specs: string; // المواصفات العامة
@@ -35,6 +42,7 @@ export interface JobOrder {
   stage_updated_at?: string; // تاريخ وساعة الانضمام للمرحلة الحالية
   total_price: number;
   deposit_paid: number;
+  cost_sheet?: OrderCostSheet;
   is_archived?: boolean; // أرشفة أمر الشغل
   delivery_receipt_id?: string; // معرف إقرار استلام العميل المرتبط
   delivery_receipt_number?: string; // الرقم التسلسلي لإقرار الاستلام (DR-YYYY-XXXX)
@@ -81,6 +89,10 @@ export interface CreateJobOrderPayload {
   job_order: {
     order_number: string;
     room_model_code: string;
+    category?: Exclude<FurnitureCategory, 'all'>;
+    sub_category?: string;
+    model_name?: string;
+    build_type?: OrderBuildType;
     contract_date: string;
     delivery_date: string;
     general_specs: string;

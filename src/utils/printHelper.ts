@@ -64,6 +64,115 @@ export function syncFormValuesToClone(source: HTMLElement, clone: HTMLElement): 
   });
 }
 
+export function buildTruckManifestTypographyCss(scopePrefix: string): string {
+  return `
+    ${scopePrefix} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet {
+      border: 2px solid #000000 !important;
+      box-shadow: none !important;
+      box-sizing: border-box !important;
+      display: block !important;
+      height: auto !important;
+      min-height: 0 !important;
+      max-height: none !important;
+      width: 100% !important;
+      max-width: 100% !important;
+      margin: 0 auto !important;
+      padding: 4mm 5mm !important;
+      background: #ffffff !important;
+      overflow: visible !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-spacious th {
+      font-size: 15px !important;
+      padding: 7px 6px !important;
+      font-weight: 900 !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-spacious td {
+      font-size: 14.5px !important;
+      padding: 7.5px 6px !important;
+      line-height: 1.4 !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-comfortable th {
+      font-size: 13.5px !important;
+      padding: 5.5px 5px !important;
+      font-weight: 900 !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-comfortable td {
+      font-size: 13px !important;
+      padding: 5.5px 5px !important;
+      line-height: 1.32 !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-balanced th {
+      font-size: 12px !important;
+      padding: 4px 4px !important;
+      font-weight: 900 !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-balanced td {
+      font-size: 11.5px !important;
+      padding: 4px 4px !important;
+      line-height: 1.24 !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font .manifest-brand-title {
+      font-size: 20px !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font .manifest-footer {
+      padding-top: 8px !important;
+      margin-top: 8px !important;
+      font-size: 12.5px !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest .manifest-content-wrapper,
+    ${scopePrefix} #printable-truck-manifest .manifest-table-wrapper,
+    ${scopePrefix} #printable-truck-manifest .manifest-header-block {
+      display: block !important;
+      height: auto !important;
+      overflow: visible !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest table {
+      width: 100% !important;
+      border-collapse: collapse !important;
+      height: auto !important;
+    }
+
+    ${scopePrefix} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) { padding: 5mm 6mm !important; }
+    ${scopePrefix} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) th { font-size: 14.5px !important; padding: 8px 7px !important; }
+    ${scopePrefix} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) td { font-size: 14px !important; padding: 9px 7px !important; line-height: 1.38 !important; }
+    ${scopePrefix} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) .manifest-brand-title { font-size: 21px !important; }
+    ${scopePrefix} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) .manifest-footer { padding-top: 10px !important; margin-top: 10px !important; font-size: 13px !important; }
+
+    ${scopePrefix} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) { padding: 4mm 5mm !important; }
+    ${scopePrefix} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) th { font-size: 12.5px !important; padding: 5.5px 5px !important; }
+    ${scopePrefix} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) td { font-size: 12px !important; padding: 6px 5px !important; line-height: 1.3 !important; }
+    ${scopePrefix} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) .manifest-brand-title { font-size: 18px !important; }
+    ${scopePrefix} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) .manifest-footer { padding-top: 8px !important; margin-top: 8px !important; font-size: 11.5px !important; }
+
+    ${scopePrefix} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) { padding: 3mm 4mm !important; }
+    ${scopePrefix} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) th { font-size: 11px !important; padding: 3.5px 4px !important; }
+    ${scopePrefix} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) td { font-size: 10.5px !important; padding: 3.5px 4px !important; line-height: 1.2 !important; }
+    ${scopePrefix} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) .manifest-brand-title { font-size: 16px !important; }
+    ${scopePrefix} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) .manifest-footer { padding-top: 4px !important; margin-top: 6px !important; font-size: 10px !important; }
+
+    ${scopePrefix} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) { padding: 2.5mm 3.5mm !important; }
+    ${scopePrefix} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) th { font-size: 9.5px !important; padding: 2px 3px !important; }
+    ${scopePrefix} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) td { font-size: 9px !important; padding: 2px 3px !important; line-height: 1.15 !important; }
+    ${scopePrefix} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) .manifest-brand-title { font-size: 14px !important; }
+    ${scopePrefix} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) .manifest-footer { padding-top: 2px !important; margin-top: 4px !important; font-size: 9px !important; }
+
+    ${scopePrefix} #printable-truck-manifest.density-micro:not(.manifest-two-page-container) { padding: 2mm 3mm !important; }
+    ${scopePrefix} #printable-truck-manifest.density-micro:not(.manifest-two-page-container) th { font-size: 8.5px !important; padding: 1.5px 2px !important; }
+    ${scopePrefix} #printable-truck-manifest.density-micro:not(.manifest-two-page-container) td { font-size: 8px !important; padding: 1.5px 2px !important; line-height: 1.1 !important; }
+    ${scopePrefix} #printable-truck-manifest.density-micro:not(.manifest-two-page-container) .manifest-brand-title { font-size: 13px !important; }
+  `;
+}
+
 export function buildPrintIsolationCss(orientation: 'portrait' | 'landscape' = 'portrait'): string {
   const maxWidth = orientation === 'landscape' ? '285mm' : '210mm';
   const fullSheetMinHeight = orientation === 'landscape' ? '190mm' : '268mm';
@@ -79,7 +188,7 @@ export function buildPrintIsolationCss(orientation: 'portrait' | 'landscape' = '
     @media print {
       @page {
         size: A4 ${orientation};
-        margin: 4mm 6mm;
+        margin: 5mm 6mm;
       }
 
       html, body {
@@ -91,6 +200,7 @@ export function buildPrintIsolationCss(orientation: 'portrait' | 'landscape' = '
         padding: 0 !important;
         width: 100% !important;
         height: auto !important;
+        min-height: 0 !important;
         overflow: visible !important;
         color-scheme: light !important;
         -webkit-print-color-adjust: exact !important;
@@ -182,38 +292,147 @@ export function buildPrintIsolationCss(orientation: 'portrait' | 'landscape' = '
         font-size: 11px !important;
       }
 
-      /* Truck Manifest Single-Page A4 Layout */
-      #${PRINT_PORTAL_ID} #printable-truck-manifest {
+      /* Truck Manifest Single-Page A4 Layout (no flex/fixed-height fragmentation) */
+      #${PRINT_PORTAL_ID} #printable-truck-manifest:not(.manifest-two-page-container) {
         border: 2px solid #000000 !important;
         box-shadow: none !important;
         box-sizing: border-box !important;
-        page-break-after: avoid !important;
-        page-break-before: avoid !important;
-        page-break-inside: avoid !important;
-        break-inside: avoid !important;
-        display: flex !important;
-        flex-direction: column !important;
-        justify-content: space-between !important;
-        min-height: ${fullSheetMinHeight} !important;
-        max-height: ${fullSheetMaxHeight} !important;
+        page-break-after: auto !important;
+        page-break-before: auto !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
+        display: block !important;
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
         width: 100% !important;
+        max-width: 100% !important;
         margin: 0 auto !important;
+        overflow: visible !important;
+        background: #ffffff !important;
+      }
+
+      /* Truck Manifest Two-Page Large-Font A4 Layout */
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container {
+        display: block !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        border: none !important;
+        box-shadow: none !important;
+        padding: 0 !important;
+        margin: 0 auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        height: auto !important;
+        overflow: visible !important;
+        background: transparent !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet {
+        border: 2px solid #000000 !important;
+        box-shadow: none !important;
+        box-sizing: border-box !important;
+        display: block !important;
+        height: auto !important;
+        min-height: 0 !important;
+        max-height: none !important;
+        width: 100% !important;
+        max-width: 100% !important;
+        margin: 0 auto !important;
+        padding: 4mm 5mm !important;
+        background: #ffffff !important;
+        overflow: visible !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet:not(:last-child) {
+        page-break-after: always !important;
+        break-after: page !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet:last-child {
+        page-break-after: auto !important;
+        break-after: auto !important;
+      }
+
+      /* Two-Page Large-Font Density Tiers */
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-spacious th {
+        font-size: 15px !important;
+        padding: 7px 6px !important;
+        font-weight: 900 !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-spacious td {
+        font-size: 14.5px !important;
+        padding: 7.5px 6px !important;
+        line-height: 1.4 !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-comfortable th {
+        font-size: 13.5px !important;
+        padding: 5.5px 5px !important;
+        font-weight: 900 !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-comfortable td {
+        font-size: 13px !important;
+        padding: 5.5px 5px !important;
+        line-height: 1.32 !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-balanced th {
+        font-size: 12px !important;
+        padding: 4px 4px !important;
+        font-weight: 900 !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font.density-balanced td {
+        font-size: 11.5px !important;
+        padding: 4px 4px !important;
+        line-height: 1.24 !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font .manifest-brand-title {
+        font-size: 20px !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.manifest-two-page-container .manifest-a4-sheet.manifest-large-font .manifest-footer {
+        padding-top: 8px !important;
+        margin-top: 8px !important;
+        font-size: 12.5px !important;
       }
 
       #${PRINT_PORTAL_ID} #printable-truck-manifest .manifest-content-wrapper,
-      #${PRINT_PORTAL_ID} #printable-truck-manifest .manifest-table-wrapper {
-        flex: 1 1 auto !important;
-        display: flex !important;
-        flex-direction: column !important;
+      #${PRINT_PORTAL_ID} #printable-truck-manifest .manifest-table-wrapper,
+      #${PRINT_PORTAL_ID} #printable-truck-manifest .manifest-header-block {
+        display: block !important;
+        height: auto !important;
+        overflow: visible !important;
       }
 
       #${PRINT_PORTAL_ID} #printable-truck-manifest table {
         width: 100% !important;
         border-collapse: collapse !important;
+        page-break-inside: auto !important;
+        break-inside: auto !important;
+        height: auto !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest thead {
+        display: table-header-group !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest tbody tr {
         page-break-inside: avoid !important;
         break-inside: avoid !important;
-        height: 100% !important;
-        flex: 1 1 auto !important;
+      }
+
+      #${PRINT_PORTAL_ID} #printable-truck-manifest .manifest-header-block,
+      #${PRINT_PORTAL_ID} #printable-truck-manifest .manifest-page-badge,
+      #${PRINT_PORTAL_ID} #printable-truck-manifest .manifest-footer {
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
       }
 
       #${PRINT_PORTAL_ID} #printable-truck-manifest th {
@@ -229,34 +448,34 @@ export function buildPrintIsolationCss(orientation: 'portrait' | 'landscape' = '
         print-color-adjust: exact !important;
       }
 
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious { padding: 6mm 7mm !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious th { font-size: 15px !important; padding: 10px 8px !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious td { font-size: 14px !important; padding: 12px 8px !important; line-height: 1.4 !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious .manifest-brand-title { font-size: 22px !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious .manifest-footer { padding-top: 14px !important; font-size: 13px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) { padding: 5mm 6mm !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) th { font-size: 14.5px !important; padding: 8px 7px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) td { font-size: 14px !important; padding: 9px 7px !important; line-height: 1.38 !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) .manifest-brand-title { font-size: 21px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-spacious:not(.manifest-two-page-container) .manifest-footer { padding-top: 10px !important; margin-top: 10px !important; font-size: 13px !important; }
 
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable { padding: 4mm 6mm !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable th { font-size: 12.5px !important; padding: 6px 6px !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable td { font-size: 12px !important; padding: 7px 6px !important; line-height: 1.3 !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable .manifest-brand-title { font-size: 18px !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable .manifest-footer { padding-top: 8px !important; font-size: 11.5px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) { padding: 4mm 5mm !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) th { font-size: 12.5px !important; padding: 5.5px 5px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) td { font-size: 12px !important; padding: 6px 5px !important; line-height: 1.3 !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) .manifest-brand-title { font-size: 18px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-comfortable:not(.manifest-two-page-container) .manifest-footer { padding-top: 8px !important; margin-top: 8px !important; font-size: 11.5px !important; }
 
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced { padding: 3mm 4mm !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced th { font-size: 11px !important; padding: 3.5px 4px !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced td { font-size: 10.5px !important; padding: 3.5px 4px !important; line-height: 1.2 !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced .manifest-brand-title { font-size: 16px !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced .manifest-footer { padding-top: 4px !important; font-size: 10px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) { padding: 3mm 4mm !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) th { font-size: 11px !important; padding: 3.5px 4px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) td { font-size: 10.5px !important; padding: 3.5px 4px !important; line-height: 1.2 !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) .manifest-brand-title { font-size: 16px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-balanced:not(.manifest-two-page-container) .manifest-footer { padding-top: 4px !important; margin-top: 6px !important; font-size: 10px !important; }
 
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact { padding: 2.5mm 3.5mm !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact th { font-size: 9.5px !important; padding: 2px 3px !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact td { font-size: 9px !important; padding: 2px 3px !important; line-height: 1.15 !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact .manifest-brand-title { font-size: 14px !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact .manifest-footer { padding-top: 2px !important; font-size: 9px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) { padding: 2.5mm 3.5mm !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) th { font-size: 9.5px !important; padding: 2px 3px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) td { font-size: 9px !important; padding: 2px 3px !important; line-height: 1.15 !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) .manifest-brand-title { font-size: 14px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-compact:not(.manifest-two-page-container) .manifest-footer { padding-top: 2px !important; margin-top: 4px !important; font-size: 9px !important; }
 
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-micro { padding: 2mm 3mm !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-micro th { font-size: 8.5px !important; padding: 1.5px 2px !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-micro td { font-size: 8px !important; padding: 1.5px 2px !important; line-height: 1.1 !important; }
-      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-micro .manifest-brand-title { font-size: 13px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-micro:not(.manifest-two-page-container) { padding: 2mm 3mm !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-micro:not(.manifest-two-page-container) th { font-size: 8.5px !important; padding: 1.5px 2px !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-micro:not(.manifest-two-page-container) td { font-size: 8px !important; padding: 1.5px 2px !important; line-height: 1.1 !important; }
+      #${PRINT_PORTAL_ID} #printable-truck-manifest.density-micro:not(.manifest-two-page-container) .manifest-brand-title { font-size: 13px !important; }
 
       /* Customer Delivery Receipt Single-Page A4 Layout */
       #${PRINT_PORTAL_ID} #printable-delivery-receipt {
@@ -370,6 +589,7 @@ export function buildStandalonePrintableHtml(
   const clone = el.cloneNode(true) as HTMLElement;
   syncFormValuesToClone(el, clone);
   clone.querySelectorAll('.no-print').forEach((node) => node.remove());
+  fitPrintableManifestSheets(clone, orientation);
 
   const appStyles = collectCompiledAppStyles();
   const printRules = buildPrintIsolationCss(orientation)
@@ -585,6 +805,78 @@ export function cleanupPrintPortal(): void {
   document.getElementById(DYNAMIC_PRINT_STYLE_ID)?.remove();
 }
 
+export function fitPrintableManifestSheets(
+  root: HTMLElement,
+  orientation: 'portrait' | 'landscape' = 'portrait'
+): void {
+  if (typeof document === 'undefined' || !document.body) return;
+  if (root.id !== 'printable-truck-manifest') return;
+
+  const sheets: HTMLElement[] = root.classList.contains('manifest-two-page-container')
+    ? Array.from(root.querySelectorAll('.manifest-a4-sheet'))
+    : [root];
+
+  if (sheets.length === 0) return;
+
+  // Measure at exact printable A4 width (~198mm portrait / ~285mm landscape)
+  // Safe height leaves margin for printer unprintable edge + borders (~273mm portrait / ~186mm landscape)
+  const printableWidthCss = orientation === 'landscape' ? '284mm' : '196mm';
+  const safeHeightPx = orientation === 'landscape' ? 700 : 1020;
+
+  // Strip inline layout locks that fight print pagination
+  for (const sheet of sheets) {
+    sheet.style.minHeight = '0px';
+    sheet.style.maxHeight = 'none';
+    sheet.style.height = 'auto';
+    sheet.style.display = 'block';
+    sheet.style.overflow = 'visible';
+  }
+
+  // Only measure in real browser layout environments where getBoundingClientRect returns pixel height
+  const probe = document.createElement('div');
+  probe.className = 'manifest-fit-probe';
+  probe.setAttribute('dir', 'rtl');
+  probe.style.cssText = [
+    'position: fixed',
+    'left: -99999px',
+    'top: 0',
+    `width: ${printableWidthCss}`,
+    'visibility: hidden',
+    'pointer-events: none',
+    'background: #ffffff',
+    'z-index: -1',
+  ].join(';');
+
+  const probeStyle = document.createElement('style');
+  probeStyle.textContent = buildTruckManifestTypographyCss('.manifest-fit-probe');
+
+  try {
+    const tempClone = root.cloneNode(true) as HTMLElement;
+    probe.appendChild(probeStyle);
+    probe.appendChild(tempClone);
+    document.body.appendChild(probe);
+
+    const probeSheets: HTMLElement[] = tempClone.classList.contains('manifest-two-page-container')
+      ? Array.from(tempClone.querySelectorAll('.manifest-a4-sheet'))
+      : [tempClone];
+
+    probeSheets.forEach((probeSheet, idx) => {
+      const targetSheet = sheets[idx];
+      if (!targetSheet || typeof probeSheet.getBoundingClientRect !== 'function') return;
+      const measuredHeight = Math.max(
+        probeSheet.getBoundingClientRect().height || 0,
+        probeSheet.scrollHeight || 0
+      );
+      if (measuredHeight > safeHeightPx && measuredHeight > 0) {
+        const scale = Math.max(0.62, Math.min(0.99, safeHeightPx / measuredHeight));
+        targetSheet.style.setProperty('zoom', scale.toFixed(3));
+      }
+    });
+  } finally {
+    probe.remove();
+  }
+}
+
 export function printElementById(
   elementId: string,
   orientation: 'portrait' | 'landscape' = 'portrait',
@@ -614,6 +906,7 @@ export function printElementById(
     const clone = el.cloneNode(true) as HTMLElement;
     syncFormValuesToClone(el, clone);
     clone.querySelectorAll('.no-print').forEach((node) => node.remove());
+    fitPrintableManifestSheets(clone, orientation);
 
     const portal = document.createElement('div');
     portal.id = PRINT_PORTAL_ID;

@@ -7,16 +7,13 @@ import {
   Trash2,
   Calendar,
   User,
-  Phone,
   Ruler,
   Scissors,
   Edit3,
   FileSpreadsheet,
   ArrowUpDown,
   X,
-  SlidersHorizontal,
   Clock,
-  Sparkles,
   Bed,
   BedDouble,
   Armchair,
@@ -26,23 +23,35 @@ import {
   Utensils,
   Layers,
   CalendarDays,
-  CheckCircle2,
   Archive,
   Activity,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   FileCheck,
   Check,
   PackageCheck,
+  Wrench,
+  LayoutGrid,
+  ListTree,
 } from 'lucide-react';
 import { BatchOrderImportModal } from './BatchOrderImportModal';
 import { useAuth } from '../contexts/AuthContext';
 import { useFeedback } from '../contexts/FeedbackContext';
 import { canApproveDraft, canCancelOrder, isValidStatusTransition } from '../lib/permissions';
 import { isActiveWorkshopOrder, isArchivedOrder, isDeliveredActiveOrder } from '../utils/orderLifecycle';
+import { formatMonthYearArabic, getYearMonthsList, normalizeIsoDate } from '../utils/smartSearchEngine';
+import {
+  ScheduleDateAxis,
+  computeYearMonthIndex,
+  getQuickDatesForScope,
+  groupOrdersByMonthYear,
+  matchesYearAndMonthFilter,
+  MonthOrderGroup,
+} from '../utils/orderScheduleGrouping';
 import {
   FURNITURE_CATEGORIES,
   getOrderCategory,
-  getCategoryCounts,
   getCategoryBadge,
   FurnitureCategory,
 } from '../utils/furnitureClassifier';
@@ -87,38 +96,50 @@ export const OrderList: React.FC<OrderListProps> = ({
 
   // General text query (Order number, Specs, Model code)
   const [generalSearch, setGeneralSearch] = useState('');
-  
+
   // Dedicated Customer Name Search
   const [customerNameSearch, setCustomerNameSearch] = useState('');
-  
-  // Dedicated Delivery Date Filter
-  const [deliveryDateFilter, setDeliveryDateFilter] = useState('');
-  
-  // Quick delivery date preset
-  const [quickDatePreset, setQuickDatePreset] = useState<string>('all');
 
-  // Dedicated Furniture Category Filter (غرفة نوم كبيرة، انتريه، غرفة شبابي، ركنة، ليزي بوي، جزامة، سفرة)
+  // Dedicated Delivery / Contract Date Filter
+  const [deliveryDateFilter, setDeliveryDateFilter] = useState('');
+
+  // Dedicated Furniture Category Filter
   const [selectedCategory, setSelectedCategory] = useState<FurnitureCategory>('all');
 
   // Dedicated Production Stage Filter ('all' | ProductionStage)
   const [selectedStage, setSelectedStage] = useState<string>('all');
 
-  // Dedicated Month Filter ('all', '2026-11', '2026-12', etc.)
+  // Year & Month Organization Controls
+  const [dateAxis, setDateAxis] = useState<ScheduleDateAxis>('delivery');
+  const [selectedYear, setSelectedYear] = useState<string>('all');
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
-  
-  // Sort order by delivery date or created
+  const [viewMode, setViewMode] = useState<'grouped' | 'grid'>('grouped');
+  const [collapsedMonths, setCollapsedMonths] = useState<Record<string, boolean>>({});
+
+  // Sort order by delivery date or contract date
   const [sortBy, setSortBy] = useState<'delivery_asc' | 'delivery_desc' | 'contract_desc' | 'order_number'>('delivery_asc');
 
   // Modal states
   const [orderToDelete, setOrderToDelete] = useState<JobOrderPopulated | null>(null);
   const [isBatchImportOpen, setIsBatchImportOpen] = useState(false);
-  const [isAdvancedFiltersOpen, setIsAdvancedFiltersOpen] = useState(false);
 
   const activeWorkshopOrders = useMemo(() => orders.filter(isActiveWorkshopOrder), [orders]);
   const deliveredQueueCount = useMemo(() => orders.filter(isDeliveredActiveOrder).length, [orders]);
   const archivedQueueCount = useMemo(() => orders.filter(isArchivedOrder).length, [orders]);
 
-  // Extract unique customer names with active order counts for quick dropdown
+  // Orders within the current status tab (used for accurate Year & Month counts)
+  const queueOrdersForIndex = useMemo(() => {
+    return orders.filter((ord) => {
+      if (activeFilter === 'الأرشيف') return Boolean(ord.is_archived);
+      if (activeFilter === 'تسليم') return !ord.is_archived && ord.status === 'تسليم';
+      if (!isActiveWorkshopOrder(ord)) return false;
+      if (activeFilter === 'مسودة') return ord.status === 'Draft';
+      if (activeFilter !== 'الكل') return ord.status === activeFilter;
+      return true;
+    });
+  }, [orders, activeFilter]);
+
+  // Extract unique customer names with active order counts for quick selector
   const customerOptions = useMemo(() => {
     const map = new Map<string, number>();
     activeWorkshopOrders.forEach((o) => {
@@ -130,57 +151,42 @@ export const OrderList: React.FC<OrderListProps> = ({
     return Array.from(map.entries()).sort((a, b) => b[1] - a[1]);
   }, [activeWorkshopOrders]);
 
-  // Extract unique delivery dates present in active orders
-  const availableDeliveryDates = useMemo(() => {
-    const dates = new Set<string>();
-    activeWorkshopOrders.forEach((o) => {
-      if (o.delivery_date) dates.add(o.delivery_date.trim());
-    });
-    return Array.from(dates).sort();
-  }, [activeWorkshopOrders]);
+  // Year & Month index across current status queue
+  const yearMonthIndex = useMemo(
+    () => computeYearMonthIndex(queueOrdersForIndex, dateAxis),
+    [queueOrdersForIndex, dateAxis]
+  );
 
-  // Base orders for category counts (strictly active workshop queue)
-  const baseOrdersForCounts = useMemo(() => {
-    return activeWorkshopOrders.filter((ord) => {
-      // 1. Status Filter
-      if (activeFilter !== 'الكل' && activeFilter !== 'الأرشيف') {
-        const target = activeFilter === 'مسودة' ? 'Draft' : activeFilter;
-        if (ord.status !== target) return false;
-      }
-      // 2. Month / Date Filter
-      if (selectedMonth !== 'all') {
-        const ordDelivery = (ord.delivery_date || '').trim();
-        if (!ordDelivery.startsWith(selectedMonth)) {
-          return false;
-        }
-      } else if (deliveryDateFilter.trim()) {
-        const dateQ = deliveryDateFilter.trim();
-        const ordDelivery = (ord.delivery_date || '').trim();
-        if (!ordDelivery.startsWith(dateQ)) {
-          return false;
-        }
-      }
-      return true;
-    });
-  }, [activeWorkshopOrders, activeFilter, selectedMonth, deliveryDateFilter]);
+  const months2026 = useMemo(() => getYearMonthsList(2026, 'asc'), []);
+  const months2027 = useMemo(() => getYearMonthsList(2027, 'asc'), []);
+  const otherMonths = useMemo(() => {
+    return Object.keys(yearMonthIndex.monthCounts)
+      .filter((mk) => !mk.startsWith('2026-') && !mk.startsWith('2027-'))
+      .sort()
+      .reverse();
+  }, [yearMonthIndex.monthCounts]);
 
-  // Compute Live Furniture Category Counts across baseOrdersForCounts
-  const categoryCounts = useMemo(() => {
-    return getCategoryCounts(baseOrdersForCounts);
-  }, [baseOrdersForCounts]);
+  // Months shown in the interactive Month Timeline Ribbon
+  const timelineMonths = useMemo(() => {
+    if (selectedYear !== 'all' && /^\d{4}$/.test(selectedYear)) {
+      return getYearMonthsList(parseInt(selectedYear, 10), 'asc');
+    }
+    return Object.keys(yearMonthIndex.monthCounts)
+      .filter((mk) => (yearMonthIndex.monthCounts[mk] || 0) > 0)
+      .sort((a, b) => a.localeCompare(b));
+  }, [selectedYear, yearMonthIndex.monthCounts]);
 
-  // Compute Active Orders count per month
-  const monthCounts = useMemo(() => {
-    const counts: Record<string, number> = {};
-    activeWorkshopOrders.forEach((o) => {
-      const d = o.delivery_date?.trim();
-      if (d && d.length >= 7) {
-        const monthKey = d.substring(0, 7);
-        counts[monthKey] = (counts[monthKey] || 0) + 1;
-      }
-    });
-    return counts;
-  }, [activeWorkshopOrders]);
+  // Base orders matching Year & Month (before day filter) for dynamic quick dates
+  const yearMonthScopedOrders = useMemo(() => {
+    return queueOrdersForIndex.filter((ord) =>
+      matchesYearAndMonthFilter(ord, selectedYear, selectedMonth, dateAxis)
+    );
+  }, [queueOrdersForIndex, selectedYear, selectedMonth, dateAxis]);
+
+  const dynamicQuickDates = useMemo(() => {
+    const primaryAxis: 'delivery' | 'contract' = dateAxis === 'contract' ? 'contract' : 'delivery';
+    return getQuickDatesForScope(yearMonthScopedOrders, primaryAxis, 10);
+  }, [yearMonthScopedOrders, dateAxis]);
 
   // Helper to render Category Icon safely
   const renderCategoryIcon = (iconType: string, className: string = 'w-3.5 h-3.5') => {
@@ -199,28 +205,40 @@ export const OrderList: React.FC<OrderListProps> = ({
         return <Boxes className={className} />;
       case 'utensils':
         return <Utensils className={className} />;
+      case 'wrench':
+        return <Wrench className={className} />;
       default:
         return <Layers className={className} />;
     }
   };
 
-  // Handle Quick Date Preset clicks
-  const handleSelectQuickDate = (preset: string) => {
-    setQuickDatePreset(preset);
-    if (preset === 'all') {
-      setDeliveryDateFilter('');
+  const handleSelectYear = (year: string) => {
+    setSelectedYear(year);
+    setDeliveryDateFilter('');
+    if (year === 'all') {
+      return;
+    }
+    if (selectedMonth !== 'all' && !selectedMonth.startsWith(`${year}-`)) {
       setSelectedMonth('all');
-    } else if (preset === 'november-2026') {
-      setDeliveryDateFilter('2026-11');
-      setSelectedMonth('2026-11');
-    } else if (preset === 'december-2026') {
-      setDeliveryDateFilter('2026-12');
-      setSelectedMonth('2026-12');
-    } else {
-      setDeliveryDateFilter(preset);
-      if (preset.length >= 7) {
-        setSelectedMonth(preset.substring(0, 7));
-      }
+    }
+  };
+
+  const handleSelectMonth = (monthKey: string) => {
+    setSelectedMonth(monthKey);
+    setDeliveryDateFilter('');
+    if (/^\d{4}-\d{2}$/.test(monthKey)) {
+      setSelectedYear(monthKey.substring(0, 4));
+    } else if (monthKey === 'unscheduled') {
+      setSelectedYear('all');
+    }
+  };
+
+  const handleSelectDateAxis = (axis: ScheduleDateAxis) => {
+    setDateAxis(axis);
+    if (axis === 'contract' && sortBy !== 'contract_desc') {
+      setSortBy('contract_desc');
+    } else if (axis === 'delivery' && sortBy === 'contract_desc') {
+      setSortBy('delivery_asc');
     }
   };
 
@@ -229,12 +247,13 @@ export const OrderList: React.FC<OrderListProps> = ({
     setGeneralSearch('');
     setCustomerNameSearch('');
     setDeliveryDateFilter('');
-    setQuickDatePreset('all');
     setSelectedCategory('all');
     setSelectedStage('all');
+    setSelectedYear('all');
     setSelectedMonth('all');
     setActiveFilter('الكل');
     setSortBy('delivery_asc');
+    setCollapsedMonths({});
   };
 
   const hasActiveFilters =
@@ -242,33 +261,16 @@ export const OrderList: React.FC<OrderListProps> = ({
     customerNameSearch.trim() !== '' ||
     deliveryDateFilter.trim() !== '' ||
     activeFilter !== 'الكل' ||
-    quickDatePreset !== 'all' ||
     selectedCategory !== 'all' ||
     selectedStage !== 'all' ||
+    selectedYear !== 'all' ||
     selectedMonth !== 'all';
 
   // Filter & Sort Pipeline
   const filteredAndSortedOrders = useMemo(() => {
-    return orders
+    return queueOrdersForIndex
       .filter((ord) => {
-        // Active workshop queue excludes delivered ('تسليم') and archived orders automatically
-        if (activeFilter === 'الأرشيف') {
-          if (!ord.is_archived) return false;
-        } else if (activeFilter === 'تسليم') {
-          if (ord.is_archived || ord.status !== 'تسليم') return false;
-        } else {
-          if (!isActiveWorkshopOrder(ord)) return false;
-          // 1. Status Filter
-          if (activeFilter !== 'الكل') {
-            if (activeFilter === 'مسودة') {
-              if (ord.status !== 'Draft') return false;
-            } else if (ord.status !== activeFilter) {
-              return false;
-            }
-          }
-        }
-
-        // 2. Production Stage Filter
+        // 1. Production Stage Filter
         if (selectedStage !== 'all') {
           const ordStage = ord.current_stage || 'لم يبدأ';
           if (ordStage !== selectedStage) {
@@ -276,7 +278,7 @@ export const OrderList: React.FC<OrderListProps> = ({
           }
         }
 
-        // 2. Customer Name Filter (Exact or partial substring)
+        // 2. Customer Name Filter
         if (customerNameSearch.trim()) {
           const custQ = customerNameSearch.toLowerCase().trim();
           const custName = (ord.customer?.name || '').toLowerCase();
@@ -293,16 +295,24 @@ export const OrderList: React.FC<OrderListProps> = ({
           }
         }
 
-        // 4. Delivery Date / Month Filter
+        // 4. Year & Month Filter
+        if (!matchesYearAndMonthFilter(ord, selectedYear, selectedMonth, dateAxis)) {
+          return false;
+        }
+
+        // 5. Specific Day Filter
         if (deliveryDateFilter.trim()) {
-          const dateQ = deliveryDateFilter.trim();
-          const ordDelivery = (ord.delivery_date || '').trim();
-          if (!ordDelivery.startsWith(dateQ)) {
+          const dateQ = normalizeIsoDate(deliveryDateFilter) || deliveryDateFilter.trim();
+          const ordDelivery = normalizeIsoDate(ord.delivery_date);
+          const ordContract = normalizeIsoDate(ord.contract_date);
+          if (dateAxis === 'delivery' && !ordDelivery.startsWith(dateQ)) return false;
+          if (dateAxis === 'contract' && !ordContract.startsWith(dateQ)) return false;
+          if (dateAxis === 'both' && !ordDelivery.startsWith(dateQ) && !ordContract.startsWith(dateQ)) {
             return false;
           }
         }
 
-        // 5. General Search
+        // 6. General Search
         if (generalSearch.trim()) {
           const q = generalSearch.toLowerCase().trim();
           const matches =
@@ -321,25 +331,73 @@ export const OrderList: React.FC<OrderListProps> = ({
       })
       .sort((a, b) => {
         if (sortBy === 'delivery_asc') {
-          return (a.delivery_date || '').localeCompare(b.delivery_date || '');
+          return (normalizeIsoDate(a.delivery_date) || a.delivery_date || '9999').localeCompare(
+            normalizeIsoDate(b.delivery_date) || b.delivery_date || '9999'
+          );
         }
         if (sortBy === 'delivery_desc') {
-          return (b.delivery_date || '').localeCompare(a.delivery_date || '');
+          return (normalizeIsoDate(b.delivery_date) || b.delivery_date || '').localeCompare(
+            normalizeIsoDate(a.delivery_date) || a.delivery_date || ''
+          );
         }
         if (sortBy === 'contract_desc') {
-          return (b.contract_date || '').localeCompare(a.contract_date || '');
+          return (normalizeIsoDate(b.contract_date) || b.contract_date || '').localeCompare(
+            normalizeIsoDate(a.contract_date) || a.contract_date || ''
+          );
         }
         if (sortBy === 'order_number') {
           return a.order_number.localeCompare(b.order_number);
         }
         return 0;
       });
-  }, [orders, activeFilter, selectedStage, customerNameSearch, selectedCategory, deliveryDateFilter, generalSearch, sortBy]);
+  }, [
+    queueOrdersForIndex,
+    selectedStage,
+    customerNameSearch,
+    selectedCategory,
+    selectedYear,
+    selectedMonth,
+    dateAxis,
+    deliveryDateFilter,
+    generalSearch,
+    sortBy,
+  ]);
 
   // Remove duplicate IDs if any
-  const uniqueFilteredOrders = Array.from(
-    new Map(filteredAndSortedOrders.map((o) => [o.id, o])).values()
+  const uniqueFilteredOrders = useMemo(
+    () => Array.from(new Map(filteredAndSortedOrders.map((o) => [o.id, o])).values()),
+    [filteredAndSortedOrders]
   );
+
+  // Grouped Month-Year buckets for organized operational view
+  const monthOrderGroups: MonthOrderGroup[] = useMemo(() => {
+    const primaryAxis: 'delivery' | 'contract' = dateAxis === 'contract' ? 'contract' : 'delivery';
+    const groupDir: 'asc' | 'desc' =
+      sortBy === 'delivery_desc' || sortBy === 'contract_desc' ? 'desc' : 'asc';
+    return groupOrdersByMonthYear(uniqueFilteredOrders, primaryAxis, groupDir);
+  }, [uniqueFilteredOrders, dateAxis, sortBy]);
+
+  const toggleMonthCollapse = (monthKey: string) => {
+    setCollapsedMonths((prev) => ({
+      ...prev,
+      [monthKey]: !prev[monthKey],
+    }));
+  };
+
+  const allGroupsCollapsed =
+    monthOrderGroups.length > 0 && monthOrderGroups.every((g) => Boolean(collapsedMonths[g.monthKey]));
+
+  const handleToggleCollapseAll = () => {
+    if (allGroupsCollapsed) {
+      setCollapsedMonths({});
+    } else {
+      const next: Record<string, boolean> = {};
+      monthOrderGroups.forEach((g) => {
+        next[g.monthKey] = true;
+      });
+      setCollapsedMonths(next);
+    }
+  };
 
   const getStatusStyle = (status: OrderStatus) => {
     switch (status) {
@@ -358,10 +416,11 @@ export const OrderList: React.FC<OrderListProps> = ({
 
   // Helper to format days remaining or delivery date alert
   const getDeliveryBadge = (deliveryDateStr: string) => {
-    if (!deliveryDateStr) return null;
-    const parts = deliveryDateStr.split('-');
+    const normalized = normalizeIsoDate(deliveryDateStr);
+    if (!normalized) return null;
+    const parts = normalized.split('-');
     if (parts.length === 3) {
-      const targetDate = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
+      const targetDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       const diffTime = targetDate.getTime() - today.getTime();
@@ -439,11 +498,7 @@ export const OrderList: React.FC<OrderListProps> = ({
                 </span>
                 {selectedMonth !== 'all' && (
                   <button
-                    onClick={() => {
-                      setSelectedMonth('all');
-                      setDeliveryDateFilter('');
-                      setQuickDatePreset('all');
-                    }}
+                    onClick={() => handleSelectMonth('all')}
                     className="text-[10px] text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
                   >
                     مسح
@@ -454,29 +509,41 @@ export const OrderList: React.FC<OrderListProps> = ({
               <div className="relative">
                 <select
                   value={selectedMonth}
-                  onChange={(e) => {
-                    const m = e.target.value;
-                    setSelectedMonth(m);
-                    if (m === 'all') {
-                      setDeliveryDateFilter('');
-                      setQuickDatePreset('all');
-                    } else {
-                      setDeliveryDateFilter(m);
-                      setQuickDatePreset(m === '2026-11' ? 'november-2026' : m === '2026-12' ? 'december-2026' : m);
-                    }
-                  }}
+                  aria-label="تصفية بشهر معين"
+                  onChange={(e) => handleSelectMonth(e.target.value)}
                   className="w-full px-3 py-2 text-xs font-black rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500 cursor-pointer shadow-2xs"
                 >
-                  <option value="all">جميع الشهور ({activeWorkshopOrders.length} أمر جاري)</option>
-                  <option value="2026-11">نوفمبر 2026 ({monthCounts['2026-11'] || 0})</option>
-                  <option value="2026-12">ديسمبر 2026 ({monthCounts['2026-12'] || 0})</option>
-                  {Object.keys(monthCounts)
-                    .filter((k) => k !== '2026-11' && k !== '2026-12')
-                    .map((mk) => (
+                  <option value="all">
+                    جميع الشهور ({queueOrdersForIndex.length} أمر)
+                  </option>
+                  <optgroup label="شهور سنة 2026">
+                    {months2026.map((mk) => (
                       <option key={mk} value={mk}>
-                        {mk} ({monthCounts[mk]})
+                        {formatMonthYearArabic(mk)} ({yearMonthIndex.monthCounts[mk] || 0})
                       </option>
                     ))}
+                  </optgroup>
+                  <optgroup label="شهور سنة 2027">
+                    {months2027.map((mk) => (
+                      <option key={mk} value={mk}>
+                        {formatMonthYearArabic(mk)} ({yearMonthIndex.monthCounts[mk] || 0})
+                      </option>
+                    ))}
+                  </optgroup>
+                  {otherMonths.length > 0 && (
+                    <optgroup label="سنوات أخرى">
+                      {otherMonths.map((mk) => (
+                        <option key={mk} value={mk}>
+                          {formatMonthYearArabic(mk)} ({yearMonthIndex.monthCounts[mk] || 0})
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  {yearMonthIndex.unscheduledCount > 0 && (
+                    <option value="unscheduled">
+                      بدون تاريخ محدد ({yearMonthIndex.unscheduledCount})
+                    </option>
+                  )}
                 </select>
               </div>
             </div>
@@ -486,15 +553,11 @@ export const OrderList: React.FC<OrderListProps> = ({
               <label className="block text-[10px] sm:text-[11px] font-black text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between">
                 <span className="flex items-center gap-1.5">
                   <Calendar className="w-3.5 h-3.5 text-amber-700 dark:text-amber-400" />
-                  <span>تاريخ تسليم محدد:</span>
+                  <span>{dateAxis === 'contract' ? 'تاريخ تعاقد محدد:' : 'تاريخ تسليم محدد:'}</span>
                 </span>
                 {deliveryDateFilter && (
                   <button
-                    onClick={() => {
-                      setDeliveryDateFilter('');
-                      setQuickDatePreset('all');
-                      setSelectedMonth('all');
-                    }}
+                    onClick={() => setDeliveryDateFilter('')}
                     className="text-[10px] text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
                   >
                     مسح
@@ -507,10 +570,11 @@ export const OrderList: React.FC<OrderListProps> = ({
                   type="date"
                   value={deliveryDateFilter}
                   onChange={(e) => {
-                    setDeliveryDateFilter(e.target.value);
-                    setQuickDatePreset('all');
-                    if (e.target.value.length >= 7) {
-                      setSelectedMonth(e.target.value.substring(0, 7));
+                    const val = e.target.value;
+                    setDeliveryDateFilter(val);
+                    setSelectedMonth('all');
+                    if (val && /^\d{4}/.test(val)) {
+                      setSelectedYear(val.substring(0, 4));
                     }
                   }}
                   className="w-full px-3 py-2 text-xs font-mono font-black rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500/60 focus:border-amber-500 shadow-2xs tabular-nums"
@@ -598,154 +662,205 @@ export const OrderList: React.FC<OrderListProps> = ({
             </div>
           )}
 
-          {/* QUICK DELIVERY DATE PRESETS */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-1 border-t border-slate-100 dark:border-slate-800/60">
-            
-            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-              <span className="text-[11px] font-bold text-slate-400 shrink-0 ml-1 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5 text-[#4B83B8]" />
-                <span>مواعيد التسليم السريعة:</span>
-              </span>
+          {/* YEAR & MONTH OPERATIONS TIMELINE PLANNER */}
+          <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {/* Year Tabs */}
+              <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl overflow-x-auto scrollbar-none">
+                <button
+                  type="button"
+                  onClick={() => handleSelectYear('all')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                    selectedYear === 'all'
+                      ? 'bg-[#16253B] text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  كل السنوات ({queueOrdersForIndex.length})
+                </button>
+                {yearMonthIndex.availableYears.map((yr) => {
+                  const yrCount = yearMonthIndex.yearCounts[yr] || 0;
+                  const isActive = selectedYear === yr;
+                  return (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => handleSelectYear(yr)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-black transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums ${
+                        isActive
+                          ? 'bg-[#233B5D] text-white shadow-2xs'
+                          : 'text-slate-700 dark:text-slate-300 hover:bg-white/70 dark:hover:bg-slate-700/70'
+                      }`}
+                    >
+                      سنة {yr} ({yrCount})
+                    </button>
+                  );
+                })}
+              </div>
 
-              <button
-                onClick={() => handleSelectQuickDate('all')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg cursor-pointer transition-colors ${
-                  quickDatePreset === 'all' && !deliveryDateFilter
-                    ? 'bg-[#16253B] text-white'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                الكل
-              </button>
+              {/* Date Axis + Display Mode Controls */}
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Date Axis Toggle */}
+                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDateAxis('delivery')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      dateAxis === 'delivery'
+                        ? 'bg-white dark:bg-slate-900 text-[#233B5D] dark:text-[#8CB4D9] shadow-2xs font-black'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    حسب الاستلام
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDateAxis('contract')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      dateAxis === 'contract'
+                        ? 'bg-white dark:bg-slate-900 text-[#233B5D] dark:text-[#8CB4D9] shadow-2xs font-black'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    حسب التعاقد
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectDateAxis('both')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      dateAxis === 'both'
+                        ? 'bg-white dark:bg-slate-900 text-[#233B5D] dark:text-[#8CB4D9] shadow-2xs font-black'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    كلاهما
+                  </button>
+                </div>
 
-              <button
-                onClick={() => handleSelectQuickDate('november-2026')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-11'
-                    ? 'bg-[#233B5D] text-white shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                شهر نوفمبر 2026
-              </button>
-
-              <button
-                onClick={() => handleSelectQuickDate('2026-11-05')}
-                className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-11-05'
-                    ? 'bg-amber-800 text-amber-100 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                05-11 (فوري)
-              </button>
-
-              <button
-                onClick={() => handleSelectQuickDate('2026-11-08')}
-                className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-11-08'
-                    ? 'bg-amber-800 text-amber-100 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                08-11 (فاصوليا)
-              </button>
-
-              <button
-                onClick={() => handleSelectQuickDate('2026-11-10')}
-                className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-11-10'
-                    ? 'bg-amber-800 text-amber-100 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                10-11 (السودان)
-              </button>
-
-              <button
-                onClick={() => handleSelectQuickDate('2026-11-15')}
-                className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-11-15'
-                    ? 'bg-amber-800 text-amber-100 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                15-11 (انتريه وركنة)
-              </button>
-
-              <button
-                onClick={() => handleSelectQuickDate('2026-11-22')}
-                className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-11-22'
-                    ? 'bg-amber-800 text-amber-100 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                22-11 (جاجور ومارفيل)
-              </button>
-
-              <button
-                onClick={() => handleSelectQuickDate('december-2026')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-12'
-                    ? 'bg-amber-800 text-amber-100 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                شهر ديسمبر 2026
-              </button>
-
-              <button
-                onClick={() => handleSelectQuickDate('2026-12-01')}
-                className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-12-01'
-                    ? 'bg-amber-800 text-amber-100 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                01-12
-              </button>
-
-              <button
-                onClick={() => handleSelectQuickDate('2026-12-05')}
-                className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-12-05'
-                    ? 'bg-amber-800 text-amber-100 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                05-12
-              </button>
-
-              <button
-                onClick={() => handleSelectQuickDate('2026-12-10')}
-                className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg cursor-pointer transition-colors ${
-                  deliveryDateFilter === '2026-12-10'
-                    ? 'bg-amber-800 text-amber-100 shadow-xs'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                }`}
-              >
-                10-12
-              </button>
+                {/* View Mode Toggle */}
+                <div className="flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grouped')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      viewMode === 'grouped'
+                        ? 'bg-[#233B5D] text-white shadow-2xs font-black'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    <ListTree className="w-3.5 h-3.5" />
+                    <span>مجمع بالشهور والسنين</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('grid')}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      viewMode === 'grid'
+                        ? 'bg-[#233B5D] text-white shadow-2xs font-black'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3.5 h-3.5" />
+                    <span>شبكة عامة</span>
+                  </button>
+                </div>
+              </div>
             </div>
 
-            {/* Sorting Control */}
-            <div className="flex items-center gap-1.5 shrink-0">
-              <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
-              <span className="text-[11px] text-slate-400 font-bold">ترتيب:</span>
-              <select
-                value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
-                aria-label="ترتيب أوامر الشغل"
-                className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 font-bold cursor-pointer text-slate-700 dark:text-slate-200"
+            {/* Interactive Month Timeline Ribbon */}
+            <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-1">
+              <button
+                type="button"
+                onClick={() => handleSelectMonth('all')}
+                className={`px-2.5 py-1.5 rounded-lg text-[11px] font-black transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums border ${
+                  selectedMonth === 'all'
+                    ? 'bg-[#16253B] text-white border-[#16253B]'
+                    : 'bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-[#4B83B8]'
+                }`}
               >
-                <option value="delivery_asc">الأقرب موعد تسليم أولاً</option>
-                <option value="delivery_desc">الأبعد موعد تسليم</option>
-                <option value="contract_desc">الأحدث تاريخ تعاقد</option>
-                <option value="order_number">رقم أمر الشغل</option>
-              </select>
+                {selectedYear === 'all' ? 'كل الشهور' : `كل شهور ${selectedYear}`}
+              </button>
+
+              {timelineMonths.map((mk) => {
+                const count = yearMonthIndex.monthCounts[mk] || 0;
+                const isSelected = selectedMonth === mk;
+                return (
+                  <button
+                    key={mk}
+                    type="button"
+                    onClick={() => handleSelectMonth(isSelected ? 'all' : mk)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer tabular-nums border ${
+                      isSelected
+                        ? 'bg-[#233B5D] text-white border-[#233B5D] shadow-2xs font-black'
+                        : count > 0
+                        ? 'bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-[#EBF3FA] hover:border-[#4B83B8]/60'
+                        : 'bg-slate-50/70 dark:bg-slate-900/40 text-slate-400 dark:text-slate-600 border-slate-200/70 dark:border-slate-800 hover:text-slate-600'
+                    }`}
+                  >
+                    <span>{formatMonthYearArabic(mk)}</span>
+                    <span className="mx-1 opacity-75">·</span>
+                    <span>{count}</span>
+                  </button>
+                );
+              })}
             </div>
 
+            {/* Dynamic Upcoming/Scoped Day Presets + Sorting Control */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800/60">
+              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+                <span className="text-[11px] font-bold text-slate-400 shrink-0 ml-1 flex items-center gap-1">
+                  <Clock className="w-3.5 h-3.5 text-[#4B83B8]" />
+                  <span>{dateAxis === 'contract' ? 'تواريخ التعاقد بالنطاق:' : 'مواعيد التسليم بالنطاق:'}</span>
+                </span>
+
+                <button
+                  type="button"
+                  onClick={() => setDeliveryDateFilter('')}
+                  className={`px-2.5 py-1 text-xs font-bold rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0 ${
+                    !deliveryDateFilter
+                      ? 'bg-[#16253B] text-white'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                  }`}
+                >
+                  كل الأيام
+                </button>
+
+                {dynamicQuickDates.map(({ date, count }) => {
+                  const isActive = deliveryDateFilter === date;
+                  return (
+                    <button
+                      key={date}
+                      type="button"
+                      onClick={() => setDeliveryDateFilter(isActive ? '' : date)}
+                      className={`px-2.5 py-1 text-xs font-mono font-bold rounded-lg cursor-pointer transition-colors whitespace-nowrap shrink-0 tabular-nums ${
+                        isActive
+                          ? 'bg-amber-800 text-amber-100 shadow-2xs'
+                          : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-[#EBF3FA] hover:text-[#233B5D]'
+                      }`}
+                    >
+                      {date} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Sorting Control */}
+              <div className="flex items-center gap-1.5 shrink-0">
+                <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />
+                <span className="text-[11px] text-slate-400 font-bold">ترتيب:</span>
+                <select
+                  value={sortBy}
+                  onChange={(e) => setSortBy(e.target.value as any)}
+                  aria-label="ترتيب أوامر الشغل"
+                  className="text-xs bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg px-2.5 py-1 font-bold cursor-pointer text-slate-700 dark:text-slate-200"
+                >
+                  <option value="delivery_asc">الأقرب موعد تسليم أولاً</option>
+                  <option value="delivery_desc">الأبعد موعد تسليم</option>
+                  <option value="contract_desc">الأحدث تاريخ تعاقد</option>
+                  <option value="order_number">رقم أمر الشغل</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           {/* PRODUCTION STAGE FILTERS BAR */}
@@ -818,11 +933,34 @@ export const OrderList: React.FC<OrderListProps> = ({
 
           {/* Results Summary & Lifecycle Shortcuts */}
           <div className="flex items-center justify-between sm:justify-end w-full sm:w-auto gap-2 sm:gap-2.5 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-slate-200/60 dark:border-slate-800 flex-wrap">
-            <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400">
-              عرض <strong className="text-[#233B5D] dark:text-[#8CB4D9] font-mono text-sm tabular-nums">{uniqueFilteredOrders.length}</strong> من <span className="font-mono tabular-nums">{activeWorkshopOrders.length}</span> جاري
+            <span className="text-[10px] sm:text-xs font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+              عرض <strong className="text-[#233B5D] dark:text-[#8CB4D9] font-mono text-sm">{uniqueFilteredOrders.length}</strong> من <span className="font-mono">{queueOrdersForIndex.length}</span>
+              {viewMode === 'grouped' && monthOrderGroups.length > 0 && (
+                <> · <span>{monthOrderGroups.length} شهر</span></>
+              )}
             </span>
 
             <div className="flex items-center gap-2 flex-wrap">
+              {viewMode === 'grouped' && monthOrderGroups.length > 1 && (
+                <button
+                  type="button"
+                  onClick={handleToggleCollapseAll}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  {allGroupsCollapsed ? (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                      <span>فتح كل الشهور</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5" />
+                      <span>طي كل الشهور</span>
+                    </>
+                  )}
+                </button>
+              )}
+
               {onOpenDeliveries && (
                 <button
                   type="button"
@@ -873,13 +1011,13 @@ export const OrderList: React.FC<OrderListProps> = ({
 
         </div>
 
-        {/* ACTIVE FILTER BADGES ROW (When filters applied) */}
+        {/* ACTIVE FILTER SUMMARY ROW (Clean typographic chips) */}
         {hasActiveFilters && (
           <div className="px-4 py-2 bg-amber-50/60 dark:bg-amber-950/20 border-t border-amber-200/40 dark:border-amber-900/30 flex flex-wrap items-center gap-2 text-xs">
             <span className="font-bold text-amber-950 dark:text-amber-300 text-[11px]">الفلاتر النشطة:</span>
 
             {customerNameSearch && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold">
                 العميل: {customerNameSearch}
                 <button onClick={() => setCustomerNameSearch('')} className="hover:text-rose-600 cursor-pointer">
                   <X className="w-3 h-3" />
@@ -888,7 +1026,7 @@ export const OrderList: React.FC<OrderListProps> = ({
             )}
 
             {selectedCategory !== 'all' && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 border border-amber-400 text-amber-950 dark:text-amber-200 font-black">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-amber-100 dark:bg-amber-950/80 border border-amber-400 text-amber-950 dark:text-amber-200 font-black">
                 {renderCategoryIcon(FURNITURE_CATEGORIES.find((c) => c.id === selectedCategory)?.iconType || '', 'w-3.5 h-3.5 text-amber-700')}
                 <span>النوع: {FURNITURE_CATEGORIES.find((c) => c.id === selectedCategory)?.name}</span>
                 <button onClick={() => setSelectedCategory('all')} className="hover:text-rose-600 cursor-pointer">
@@ -897,26 +1035,35 @@ export const OrderList: React.FC<OrderListProps> = ({
               </span>
             )}
 
-            {selectedMonth !== 'all' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold font-mono">
-                الشهر: {selectedMonth === '2026-11' ? 'نوفمبر 2026' : selectedMonth === '2026-12' ? 'ديسمبر 2026' : selectedMonth}
-                <button onClick={() => { setSelectedMonth('all'); setDeliveryDateFilter(''); setQuickDatePreset('all'); }} className="hover:text-rose-600 cursor-pointer">
+            {selectedYear !== 'all' && selectedMonth === 'all' && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold tabular-nums">
+                السنة: {selectedYear}
+                <button onClick={() => handleSelectYear('all')} className="hover:text-rose-600 cursor-pointer">
                   <X className="w-3 h-3" />
                 </button>
               </span>
             )}
 
-            {deliveryDateFilter && selectedMonth === 'all' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold font-mono">
-                تاريخ التسليم: {deliveryDateFilter}
-                <button onClick={() => { setDeliveryDateFilter(''); setQuickDatePreset('all'); }} className="hover:text-rose-600 cursor-pointer">
+            {selectedMonth !== 'all' && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold">
+                الشهر: {selectedMonth === 'unscheduled' ? 'بدون تاريخ محدد' : formatMonthYearArabic(selectedMonth)}
+                <button onClick={() => handleSelectMonth('all')} className="hover:text-rose-600 cursor-pointer">
+                  <X className="w-3 h-3" />
+                </button>
+              </span>
+            )}
+
+            {deliveryDateFilter && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold font-mono tabular-nums">
+                التاريخ: {deliveryDateFilter}
+                <button onClick={() => setDeliveryDateFilter('')} className="hover:text-rose-600 cursor-pointer">
                   <X className="w-3 h-3" />
                 </button>
               </span>
             )}
 
             {generalSearch && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold">
                 كلمة البحث: {generalSearch}
                 <button onClick={() => setGeneralSearch('')} className="hover:text-rose-600 cursor-pointer">
                   <X className="w-3 h-3" />
@@ -925,7 +1072,7 @@ export const OrderList: React.FC<OrderListProps> = ({
             )}
 
             {activeFilter !== 'الكل' && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 text-amber-900 dark:text-amber-200 font-bold">
                 الحالة: {activeFilter}
                 <button onClick={() => setActiveFilter('الكل')} className="hover:text-rose-600 cursor-pointer">
                   <X className="w-3 h-3" />
@@ -937,7 +1084,7 @@ export const OrderList: React.FC<OrderListProps> = ({
 
       </div>
 
-      {/* Orders Grid / Cards List */}
+      {/* Orders View: Grouped by Month & Year OR Flat Grid */}
       {uniqueFilteredOrders.length === 0 ? (
         <div className="text-center py-16 bg-white dark:bg-slate-900 rounded-2xl border border-dashed border-slate-300 dark:border-slate-800 space-y-3">
           <Filter className="w-12 h-12 text-slate-300 mx-auto" />
@@ -945,7 +1092,7 @@ export const OrderList: React.FC<OrderListProps> = ({
             لا توجد أوامر شغل تطابق معايير البحث والفلترة
           </h3>
           <p className="text-xs text-slate-500 max-w-md mx-auto">
-            تأكد من كتابة اسم العميل بشكل صحيح أو جرب اختيار نوع عفش أو شهر آخر أو الضغط على إلغاء الفلاتر.
+            تأكد من كتابة اسم العميل بشكل صحيح أو جرب اختيار سنة أو شهر آخر أو الضغط على إلغاء الفلاتر.
           </p>
           <button
             onClick={handleResetFilters}
@@ -954,34 +1101,32 @@ export const OrderList: React.FC<OrderListProps> = ({
             <span>إعادة عرض جميع الأوامر</span>
           </button>
         </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {uniqueFilteredOrders.map((ord) => {
-            const ordCategory = getOrderCategory(ord);
-            const catInfo = getCategoryBadge(ordCategory);
-            const canEditThisOrder =
-              userProfile?.role === 'admin' ||
-              userProfile?.role === 'operations' ||
-              (userProfile?.role === 'sales' && ord.status === 'Draft');
-            const canChangeStage = hasPerm('order:update_stage');
-            const canArchiveOrder = hasPerm('order:update_production_fields');
-            const canDeleteOrder = canCancelOrder(userProfile);
-            const canManageStatus =
-              userProfile?.role === 'admin' ||
-              userProfile?.role === 'operations' ||
-              userProfile?.role === 'accounting';
-            
-            // Status-driven accent gradient
-            const statusGradient =
-              ord.status === 'Draft'
-                ? 'from-slate-500 via-slate-400 to-slate-600'
-                : ord.status === 'قيد التشغيل'
-                ? 'from-[#233B5D] via-[#4B83B8] to-[#C6A355]'
-                : ord.status === 'تم التنفيذ'
-                ? 'from-emerald-600 via-teal-500 to-emerald-500'
-                : 'from-blue-600 via-indigo-500 to-indigo-700';
+      ) : (() => {
+        const renderOrderCard = (ord: JobOrderPopulated) => {
+          const ordCategory = getOrderCategory(ord);
+          const catInfo = getCategoryBadge(ordCategory);
+          const canEditThisOrder =
+            userProfile?.role === 'admin' ||
+            userProfile?.role === 'operations' ||
+            (userProfile?.role === 'sales' && ord.status === 'Draft');
+          const canChangeStage = hasPerm('order:update_stage');
+          const canArchiveOrder = hasPerm('order:update_production_fields');
+          const canDeleteOrder = canCancelOrder(userProfile);
+          const canManageStatus =
+            userProfile?.role === 'admin' ||
+            userProfile?.role === 'operations' ||
+            userProfile?.role === 'accounting';
 
-            return (
+          const statusGradient =
+            ord.status === 'Draft'
+              ? 'from-slate-500 via-slate-400 to-slate-600'
+              : ord.status === 'قيد التشغيل'
+              ? 'from-[#233B5D] via-[#4B83B8] to-[#C6A355]'
+              : ord.status === 'تم التنفيذ'
+              ? 'from-emerald-600 via-teal-500 to-emerald-500'
+              : 'from-blue-600 via-indigo-500 to-indigo-700';
+
+          return (
             <div
               key={ord.id}
               className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-xs hover:shadow-xl hover:shadow-slate-900/5 hover:border-[#4B83B8]/80 dark:hover:border-[#4B83B8]/60 card-motion flex flex-col justify-between overflow-hidden group relative"
@@ -990,7 +1135,7 @@ export const OrderList: React.FC<OrderListProps> = ({
               <div className={`absolute top-0 inset-x-0 h-1.5 bg-gradient-to-r ${statusGradient} opacity-90 transition-opacity duration-300 group-hover:opacity-100`} />
 
               <div>
-                {/* Order Top Banner (Clean Header - Max 1 Status Pill) */}
+                {/* Order Top Banner */}
                 <div className="p-4 bg-slate-50/90 dark:bg-slate-800/60 border-b border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <span className="font-mono text-xs font-black px-2.5 py-1 rounded-lg bg-[#16253B] text-white shadow-2xs tracking-wider tabular-nums shrink-0">
@@ -1053,7 +1198,7 @@ export const OrderList: React.FC<OrderListProps> = ({
                     </div>
                   </div>
 
-                  {/* Specs Snapshot with Clean Icon Grid */}
+                  {/* Specs Snapshot */}
                   <div className="grid grid-cols-1 gap-2 text-xs text-slate-600 dark:text-slate-400 bg-slate-50/70 dark:bg-slate-850/60 p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800">
                     <div className="flex items-center gap-2">
                       <div className="p-1 rounded bg-[#EBF3FA] dark:bg-slate-800 text-[#233B5D] dark:text-[#8CB4D9] shrink-0">
@@ -1074,17 +1219,26 @@ export const OrderList: React.FC<OrderListProps> = ({
                     </div>
                   </div>
 
-                  {/* Delivery Date Highlight & Due Countdown */}
-                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                  {/* Contract & Delivery Schedule Dates + Due Countdown */}
+                  <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-2">
                       <div className="p-1.5 rounded-lg bg-[#EBF3FA] dark:bg-slate-800 text-[#233B5D] dark:text-[#8CB4D9] shadow-2xs">
                         <Calendar className="w-4 h-4" />
                       </div>
-                      <div>
-                        <span className="text-[10px] text-slate-400 font-bold block leading-none">موعد التسليم:</span>
-                        <strong className="font-mono text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums">
-                          {ord.delivery_date}
-                        </strong>
+                      <div className="flex items-center gap-3">
+                        <div>
+                          <span className="text-[10px] text-slate-400 font-bold block leading-none">تعاقد:</span>
+                          <strong className="font-mono text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">
+                            {normalizeIsoDate(ord.contract_date) || ord.contract_date || '—'}
+                          </strong>
+                        </div>
+                        <span className="text-slate-300 dark:text-slate-700">|</span>
+                        <div>
+                          <span className="text-[10px] text-slate-400 font-bold block leading-none">الاستلام:</span>
+                          <strong className="font-mono text-xs font-black text-slate-900 dark:text-slate-100 tabular-nums">
+                            {normalizeIsoDate(ord.delivery_date) || ord.delivery_date || '—'}
+                          </strong>
+                        </div>
                       </div>
                     </div>
 
@@ -1229,12 +1383,119 @@ export const OrderList: React.FC<OrderListProps> = ({
                   )}
                 </div>
               </div>
-
             </div>
           );
-        })}
-        </div>
-      )}
+        };
+
+        if (viewMode === 'grid') {
+          return (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {uniqueFilteredOrders.map(renderOrderCard)}
+            </div>
+          );
+        }
+
+        const canViewFinance = hasPerm('finance:read');
+        const axisLabel = dateAxis === 'contract' ? 'حسب تاريخ التعاقد' : 'حسب موعد التسليم';
+
+        return (
+          <div className="space-y-8">
+            {monthOrderGroups.map((group) => {
+              const isCollapsed = Boolean(collapsedMonths[group.monthKey]);
+              const isFocusedMonth = selectedMonth === group.monthKey;
+
+              return (
+                <section key={group.monthKey} className="space-y-4">
+                  {/* Month-Year Operational Section Header */}
+                  <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 px-4 py-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => toggleMonthCollapse(group.monthKey)}
+                        className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-[#EBF3FA] text-[#233B5D] dark:text-[#8CB4D9] transition-colors cursor-pointer shrink-0"
+                        aria-label={isCollapsed ? `فتح أوامر ${group.label}` : `طي أوامر ${group.label}`}
+                      >
+                        {isCollapsed ? (
+                          <ChevronDown className="w-4 h-4" />
+                        ) : (
+                          <ChevronUp className="w-4 h-4" />
+                        )}
+                      </button>
+
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h3 className="text-base font-black text-slate-900 dark:text-slate-100">
+                            {group.label}
+                          </h3>
+                          <span className="text-xs font-bold text-slate-400">·</span>
+                          <span className="text-xs font-extrabold text-[#233B5D] dark:text-[#8CB4D9] tabular-nums">
+                            {group.count} أمر
+                          </span>
+                          <span className="text-xs text-slate-400">·</span>
+                          <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                            {axisLabel}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold text-slate-500 dark:text-slate-400 mt-0.5 tabular-nums">
+                          <span>قيد التشغيل: {group.inProgressCount}</span>
+                          <span>·</span>
+                          <span className="text-emerald-700 dark:text-emerald-400">
+                            تم التنفيذ: {group.readyCount}
+                          </span>
+                          {group.draftCount > 0 && (
+                            <>
+                              <span>·</span>
+                              <span>مسودة: {group.draftCount}</span>
+                            </>
+                          )}
+                          {group.overdueCount > 0 && (
+                            <>
+                              <span>·</span>
+                              <span className="text-rose-600 dark:text-rose-400 font-black">
+                                مستحق: {group.overdueCount}
+                              </span>
+                            </>
+                          )}
+                          {canViewFinance && (
+                            <>
+                              <span>·</span>
+                              <span className="text-slate-700 dark:text-slate-300 font-mono">
+                                القيمة: {group.totalValue.toLocaleString('en-US')} ج.م
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleSelectMonth(isFocusedMonth ? 'all' : group.monthKey)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer border ${
+                          isFocusedMonth
+                            ? 'bg-[#233B5D] text-white border-[#233B5D]'
+                            : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-[#EBF3FA] hover:text-[#233B5D]'
+                        }`}
+                      >
+                        {isFocusedMonth ? 'عرض جميع الشهور' : 'تركيز على هذا الشهر'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Month Cards Grid */}
+                  {!isCollapsed && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                      {group.orders.map(renderOrderCard)}
+                    </div>
+                  )}
+                </section>
+              );
+            })}
+          </div>
+        );
+      })()}
 
       {/* Delete Confirmation Modal */}
       {orderToDelete && (

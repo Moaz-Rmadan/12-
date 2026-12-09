@@ -42,6 +42,13 @@ import {
   stripUndefinedDeep,
 } from '../utils/persistenceHelpers';
 import { FactorySettings } from '../utils/settingsStore';
+import { OrderCostSheet } from '../utils/costingEngine';
+import {
+  StaffMember,
+  StageMaterialTransaction,
+  WarehouseItem,
+  WeeklyCostClosure,
+} from '../utils/weeklyCostingEngine';
 
 // Initialize Firebase App & Firestore Database with persistent offline IndexedDB cache
 const app = initializeApp(firebaseConfig);
@@ -222,6 +229,10 @@ export async function saveJobOrderToFirestore(payload: CreateJobOrderPayload): P
     order_number: payload.job_order.order_number,
     customer_id: customerId,
     room_model_code: payload.job_order.room_model_code,
+    category: payload.job_order.category,
+    sub_category: payload.job_order.sub_category,
+    model_name: payload.job_order.model_name,
+    build_type: payload.job_order.build_type,
     contract_date: payload.job_order.contract_date,
     delivery_date: payload.job_order.delivery_date,
     general_specs: payload.job_order.general_specs,
@@ -385,6 +396,66 @@ export async function archiveOrdersBatchInFirestore(
   }
 }
 
+export async function updateOrderCostSheetInFirestore(
+  orderId: string,
+  costSheet: OrderCostSheet,
+  fallbackOrder?: JobOrderPopulated
+): Promise<void> {
+  try {
+    const nowIso = new Date().toISOString();
+    await upsertOrderPatchSafely(
+      orderId,
+      {
+        cost_sheet: stripUndefinedDeep({
+          ...costSheet,
+          updated_at: nowIso,
+        }),
+        updated_at: nowIso,
+      },
+      fallbackOrder
+    );
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.UPDATE, `job_orders/${orderId}`);
+  }
+}
+
+export async function batchUpdateOrderCostSheetsInFirestore(
+  updates: Array<{ orderId: string; costSheet: OrderCostSheet }>,
+  fallbackOrdersById?: Map<string, JobOrderPopulated>
+): Promise<void> {
+  if (!updates || updates.length === 0) return;
+  try {
+    const nowIso = new Date().toISOString();
+    const CHUNK = 40;
+    for (let i = 0; i < updates.length; i += CHUNK) {
+      const chunk = updates.slice(i, i + CHUNK);
+      const batch = writeBatch(db);
+      for (const item of chunk) {
+        const orderRef = doc(db, 'job_orders', item.orderId);
+        const fallback = fallbackOrdersById?.get(item.orderId);
+        const snap = await getDoc(orderRef);
+        const patch = {
+          cost_sheet: stripUndefinedDeep({
+            ...item.costSheet,
+            updated_at: nowIso,
+          }),
+          updated_at: nowIso,
+        };
+        if (snap.exists() && snap.data()?.order_number) {
+          batch.set(orderRef, patch, { merge: true });
+        } else {
+          batch.set(orderRef, buildFullOrderPatchDocument(fallback, { id: item.orderId, ...patch }), {
+            merge: true,
+          });
+        }
+      }
+      await batch.commit();
+    }
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.UPDATE, 'job_orders/batch-costing');
+  }
+}
+
 export async function updateJobOrderInFirestore(
   orderId: string,
   payload: CreateJobOrderPayload
@@ -442,6 +513,10 @@ export async function updateJobOrderInFirestore(
     order_number: payload.job_order.order_number,
     customer_id: customerId,
     room_model_code: payload.job_order.room_model_code,
+    category: payload.job_order.category,
+    sub_category: payload.job_order.sub_category,
+    model_name: payload.job_order.model_name,
+    build_type: payload.job_order.build_type,
     contract_date: payload.job_order.contract_date,
     delivery_date: payload.job_order.delivery_date,
     general_specs: payload.job_order.general_specs,
@@ -898,3 +973,225 @@ export async function saveFactorySettingsToFirestore(
     throw handleFirestoreError(err, OperationType.WRITE, 'settings/factory');
   }
 }
+
+// -----------------------------------------------------------------------------
+// WAREHOUSE ITEMS INVENTORY SERVICES ("مخزن الخامات")
+// -----------------------------------------------------------------------------
+
+export function subscribeToWarehouseItems(
+  callback: (items: WarehouseItem[]) => void,
+  onError?: (err: Error) => void
+) {
+  return onSnapshot(
+    collection(db, 'warehouse_items'),
+    (snapshot) => {
+      const list: WarehouseItem[] = [];
+      snapshot.docs.forEach((docSnap) => {
+        const raw = docSnap.data() as Partial<WarehouseItem>;
+        if (raw && raw.name) {
+          list.push({ ...raw, id: raw.id || docSnap.id } as WarehouseItem);
+        }
+      });
+      list.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+      callback(list);
+    },
+    (err) => {
+      const wrapped = handleFirestoreError(err, OperationType.LIST, 'warehouse_items');
+      if (onError) onError(wrapped);
+    }
+  );
+}
+
+export async function saveWarehouseItemToFirestore(item: WarehouseItem): Promise<WarehouseItem> {
+  const clean = stripUndefinedDeep({
+    ...item,
+    updatedAt: new Date().toISOString(),
+  }) as WarehouseItem;
+  try {
+    await setDoc(doc(db, 'warehouse_items', clean.id), clean, { merge: true });
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.WRITE, `warehouse_items/${clean.id}`);
+  }
+  return clean;
+}
+
+export async function saveBatchWarehouseItemsToFirestore(
+  items: WarehouseItem[]
+): Promise<void> {
+  if (!items.length) return;
+  try {
+    const batch = writeBatch(db);
+    const nowIso = new Date().toISOString();
+    for (const item of items) {
+      const clean = stripUndefinedDeep({ ...item, updatedAt: nowIso });
+      batch.set(doc(db, 'warehouse_items', item.id), clean, { merge: true });
+    }
+    await batch.commit();
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.WRITE, 'warehouse_items/batch');
+  }
+}
+
+export async function deleteWarehouseItemFromFirestore(itemId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'warehouse_items', itemId));
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.DELETE, `warehouse_items/${itemId}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// STAGE MATERIAL TRANSACTIONS SERVICES ("صرف الخامات على المراحل")
+// -----------------------------------------------------------------------------
+
+export function subscribeToStageMaterialTxns(
+  callback: (txns: StageMaterialTransaction[]) => void,
+  onError?: (err: Error) => void
+) {
+  return onSnapshot(
+    collection(db, 'stage_material_txns'),
+    (snapshot) => {
+      const list: StageMaterialTransaction[] = [];
+      snapshot.docs.forEach((docSnap) => {
+        const raw = docSnap.data() as Partial<StageMaterialTransaction>;
+        if (raw && raw.itemName && raw.jobOrderId) {
+          list.push({ ...raw, id: raw.id || docSnap.id } as StageMaterialTransaction);
+        }
+      });
+      list.sort((a, b) => (b.createdAt || b.date).localeCompare(a.createdAt || a.date));
+      callback(list);
+    },
+    (err) => {
+      const wrapped = handleFirestoreError(err, OperationType.LIST, 'stage_material_txns');
+      if (onError) onError(wrapped);
+    }
+  );
+}
+
+export async function saveStageMaterialTxnToFirestore(
+  txn: StageMaterialTransaction
+): Promise<StageMaterialTransaction> {
+  const clean = stripUndefinedDeep(txn) as StageMaterialTransaction;
+  try {
+    await setDoc(doc(db, 'stage_material_txns', clean.id), clean, { merge: true });
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.WRITE, `stage_material_txns/${clean.id}`);
+  }
+  return clean;
+}
+
+export async function deleteStageMaterialTxnFromFirestore(txnId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'stage_material_txns', txnId));
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.DELETE, `stage_material_txns/${txnId}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// STAFF ROSTER SERVICES ("هيكل العمالة والرواتب")
+// -----------------------------------------------------------------------------
+
+export function subscribeToStaffRoster(
+  callback: (staff: StaffMember[]) => void,
+  onError?: (err: Error) => void
+) {
+  return onSnapshot(
+    collection(db, 'staff_roster'),
+    (snapshot) => {
+      const list: StaffMember[] = [];
+      snapshot.docs.forEach((docSnap) => {
+        const raw = docSnap.data() as Partial<StaffMember>;
+        if (raw && raw.name) {
+          list.push({ ...raw, id: raw.id || docSnap.id } as StaffMember);
+        }
+      });
+      list.sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+      callback(list);
+    },
+    (err) => {
+      const wrapped = handleFirestoreError(err, OperationType.LIST, 'staff_roster');
+      if (onError) onError(wrapped);
+    }
+  );
+}
+
+export async function saveStaffMemberToFirestore(member: StaffMember): Promise<StaffMember> {
+  const clean = stripUndefinedDeep({
+    ...member,
+    updatedAt: new Date().toISOString(),
+  }) as StaffMember;
+  try {
+    await setDoc(doc(db, 'staff_roster', clean.id), clean, { merge: true });
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.WRITE, `staff_roster/${clean.id}`);
+  }
+  return clean;
+}
+
+export async function saveBatchStaffRosterToFirestore(staff: StaffMember[]): Promise<void> {
+  if (!staff.length) return;
+  try {
+    const batch = writeBatch(db);
+    const nowIso = new Date().toISOString();
+    for (const member of staff) {
+      const clean = stripUndefinedDeep({ ...member, updatedAt: nowIso });
+      batch.set(doc(db, 'staff_roster', member.id), clean, { merge: true });
+    }
+    await batch.commit();
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.WRITE, 'staff_roster/batch');
+  }
+}
+
+export async function deleteStaffMemberFromFirestore(staffId: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'staff_roster', staffId));
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.DELETE, `staff_roster/${staffId}`);
+  }
+}
+
+// -----------------------------------------------------------------------------
+// WEEKLY COST CLOSURES SERVICES ("الإقفال الأسبوعي للرواتب والمصاريف")
+// -----------------------------------------------------------------------------
+
+export function subscribeToWeeklyCostClosures(
+  callback: (closures: WeeklyCostClosure[]) => void,
+  onError?: (err: Error) => void
+) {
+  return onSnapshot(
+    collection(db, 'weekly_cost_closures'),
+    (snapshot) => {
+      const list: WeeklyCostClosure[] = [];
+      snapshot.docs.forEach((docSnap) => {
+        const raw = docSnap.data() as Partial<WeeklyCostClosure>;
+        if (raw && raw.weekStart) {
+          list.push({ ...raw, id: raw.id || docSnap.id } as WeeklyCostClosure);
+        }
+      });
+      list.sort((a, b) => b.weekStart.localeCompare(a.weekStart));
+      callback(list);
+    },
+    (err) => {
+      const wrapped = handleFirestoreError(err, OperationType.LIST, 'weekly_cost_closures');
+      if (onError) onError(wrapped);
+    }
+  );
+}
+
+export async function saveWeeklyCostClosureToFirestore(
+  closure: WeeklyCostClosure
+): Promise<WeeklyCostClosure> {
+  const clean = stripUndefinedDeep({
+    ...closure,
+    updatedAt: new Date().toISOString(),
+  }) as WeeklyCostClosure;
+  try {
+    await setDoc(doc(db, 'weekly_cost_closures', clean.id), clean, { merge: true });
+  } catch (err) {
+    throw handleFirestoreError(err, OperationType.WRITE, `weekly_cost_closures/${clean.id}`);
+  }
+  return clean;
+}
+

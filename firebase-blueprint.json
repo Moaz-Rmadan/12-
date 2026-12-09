@@ -45,6 +45,7 @@
         "is_archived": { "type": "boolean" },
         "total_price": { "type": "number", "description": "Total contract value" },
         "deposit_paid": { "type": "number", "description": "Deposit amount paid" },
+        "cost_sheet": { "type": "object", "description": "Optional workshop costing and margin sheet" },
         "delivery_receipt_id": { "type": "string", "description": "Linked delivery receipt ID" },
         "delivery_receipt_number": { "type": "string", "description": "Linked delivery receipt number" },
         "delivered_at": { "type": "string", "description": "Actual delivery date YYYY-MM-DD" },
@@ -195,9 +196,90 @@
         "receiptNumberPrefix": { "type": "string" },
         "enableUrgentAlerts": { "type": "boolean" },
         "defaultTaxRate": { "type": "number" },
+        "modelCatalog": { "type": "object" },
+        "costTemplates": { "type": "object" },
+        "monthlyOverhead": { "type": "object", "description": "Factory fixed monthly overhead pool and allocation settings" },
         "updated_at": { "type": "string" }
       },
       "required": ["factoryName", "orderNumberPrefix", "receiptNumberPrefix"]
+    },
+    "WarehouseItem": {
+      "title": "WarehouseItem",
+      "description": "Raw materials and consumables inventory item tracked in warehouse",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "sku": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["wood", "upholstery", "paint", "hardware", "packaging", "consumables"] },
+        "unit": { "type": "string" },
+        "unitCost": { "type": "number" },
+        "stockQty": { "type": "number" },
+        "minStockQty": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "category", "unit", "unitCost", "stockQty"]
+    },
+    "StageMaterialTxn": {
+      "title": "StageMaterialTxn",
+      "description": "Warehouse material issue, return, waste, or quick expense charged to a job order and production stage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "date": { "type": "string" },
+        "weekStart": { "type": "string" },
+        "type": { "type": "string", "enum": ["issue", "return", "stage_waste", "quick_stage_expense"] },
+        "jobOrderId": { "type": "string" },
+        "orderNumber": { "type": "string" },
+        "stage": { "type": "string" },
+        "warehouseItemId": { "type": "string" },
+        "itemCategory": { "type": "string" },
+        "itemName": { "type": "string" },
+        "unit": { "type": "string" },
+        "qty": { "type": "number" },
+        "unitCost": { "type": "number" },
+        "totalCost": { "type": "number" },
+        "notes": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "date", "weekStart", "type", "jobOrderId", "stage", "itemName", "qty", "totalCost"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Factory or showroom employee supporting daily, piece_rate, both (daily + piece_rate), or monthly_fixed payroll",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "jobTitle": { "type": "string" },
+        "department": { "type": "string", "enum": ["factory_production", "supervisors_warehouse", "admin_management", "security", "showroom_sales", "drivers_logistics"] },
+        "payModel": { "type": "string", "enum": ["daily", "piece_rate", "both", "monthly_fixed"] },
+        "dailyRate": { "type": "number" },
+        "monthlySalary": { "type": "number" },
+        "defaultStage": { "type": "string" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "department", "payModel", "isActive"]
+    },
+    "WeeklyCostClosure": {
+      "title": "WeeklyCostClosure",
+      "description": "Saturday-to-Friday weekly payroll and factory/showroom/vehicle overhead closure ledger",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "weekStart": { "type": "string" },
+        "weekEnd": { "type": "string" },
+        "payrollEntries": { "type": "array" },
+        "overheads": { "type": "object" },
+        "notes": { "type": "string" },
+        "isClosed": { "type": "boolean" },
+        "closedAt": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string" }
+      },
+      "required": ["id", "weekStart", "weekEnd", "payrollEntries", "overheads"]
     }
   },
   "firestore": {
@@ -244,6 +326,22 @@
     "/settings/{settingId}": {
       "schema": { "$ref": "#/entities/FactorySettings" },
       "description": "Central factory configuration documents"
+    },
+    "/warehouse_items/{itemId}": {
+      "schema": { "$ref": "#/entities/WarehouseItem" },
+      "description": "Collection storing warehouse raw material stock items"
+    },
+    "/stage_material_txns/{txnId}": {
+      "schema": { "$ref": "#/entities/StageMaterialTxn" },
+      "description": "Collection storing warehouse material issues, returns, and waste per stage and order"
+    },
+    "/staff_roster/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Collection storing factory and showroom staff roster and pay models"
+    },
+    "/weekly_cost_closures/{weekId}": {
+      "schema": { "$ref": "#/entities/WeeklyCostClosure" },
+      "description": "Collection storing weekly Saturday-Friday payroll and overhead closure sheets"
     }
   }
 }

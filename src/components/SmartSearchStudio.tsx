@@ -24,6 +24,7 @@ import {
   detectMonthQueryFromText,
   filterAndSortSmartSearchOrders,
   formatMonthYearArabic,
+  getYearMonthsList,
   resolveEffectiveDateRanges,
   SmartSearchFilters,
   SmartSortBy,
@@ -63,6 +64,7 @@ import {
   User,
   Utensils,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 
@@ -110,7 +112,7 @@ const QUICK_TIME_PRESETS: Array<{ id: TimePresetId; label: string }> = [
   { id: 'this_month', label: 'هذا الشهر' },
   { id: 'last_month', label: 'الشهر الماضي' },
   { id: 'this_quarter', label: 'هذا الربع' },
-  { id: 'this_year', label: 'هذه السنة (2026)' },
+  { id: 'this_year', label: `هذه السنة (${new Date().getFullYear()})` },
 ];
 
 const DATE_AXIS_OPTIONS: Array<{ id: DateAxisMode; label: string; hint: string }> = [
@@ -178,6 +180,7 @@ export const SmartSearchStudio: React.FC<SmartSearchStudioProps> = ({
   const canReadFinance = hasPerm('finance:read');
   const [filters, setFilters] = useState<SmartSearchFilters>(DEFAULT_SMART_SEARCH_FILTERS);
   const [showAdvancedPanel, setShowAdvancedPanel] = useState<boolean>(true);
+  const [monthCenterYear, setMonthCenterYear] = useState<'all' | '2026' | '2027'>('all');
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [saveQueryName, setSaveQueryName] = useState<string>('');
   const [showSaveInput, setShowSaveInput] = useState<boolean>(false);
@@ -230,6 +233,22 @@ export const SmartSearchStudio: React.FC<SmartSearchStudioProps> = ({
     [ordersForMonthlyScope]
   );
 
+  const months2026 = useMemo(() => getYearMonthsList(2026, 'asc'), []);
+  const months2027 = useMemo(() => getYearMonthsList(2027, 'asc'), []);
+  const otherMonths = useMemo(
+    () =>
+      availableMonths
+        .filter((m) => !m.startsWith('2026-') && !m.startsWith('2027-'))
+        .sort((a, b) => a.localeCompare(b)),
+    [availableMonths]
+  );
+
+  const visibleMonthsInRibbon = useMemo(() => {
+    if (monthCenterYear === '2026') return months2026;
+    if (monthCenterYear === '2027') return months2027;
+    return [...otherMonths, ...months2026, ...months2027];
+  }, [monthCenterYear, months2026, months2027, otherMonths]);
+
   const detectedMonthQuery = useMemo(
     () => detectMonthQueryFromText(filters.query, availableMonths),
     [filters.query, availableMonths]
@@ -276,6 +295,7 @@ export const SmartSearchStudio: React.FC<SmartSearchStudioProps> = ({
       lazy_boy: 0,
       shoe_cabinet: 0,
       dining_room: 0,
+      maintenance: 0,
       other: 0,
     };
 
@@ -324,6 +344,8 @@ export const SmartSearchStudio: React.FC<SmartSearchStudioProps> = ({
         return <Boxes className={className} />;
       case 'utensils':
         return <Utensils className={className} />;
+      case 'wrench':
+        return <Wrench className={className} />;
       default:
         return <Layers className={className} />;
     }
@@ -730,16 +752,78 @@ export const SmartSearchStudio: React.FC<SmartSearchStudioProps> = ({
             </div>
           </div>
 
-          {filters.selectedMonth && filters.selectedMonth !== 'all' && (
-            <button
-              type="button"
-              onClick={() => selectMonthCenter('all')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-700 dark:text-slate-300 hover:text-rose-600 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Year Switcher (2026 / 2027 / All) */}
+            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+              {[
+                { id: 'all', label: 'الكل (2026–2027)' },
+                { id: '2026', label: 'سنة 2026 (12 شهر)' },
+                { id: '2027', label: 'سنة 2027 (12 شهر)' },
+              ].map((yr) => (
+                <button
+                  key={yr.id}
+                  type="button"
+                  onClick={() => setMonthCenterYear(yr.id as 'all' | '2026' | '2027')}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black transition-colors cursor-pointer whitespace-nowrap ${
+                    monthCenterYear === yr.id
+                      ? 'bg-[#16253B] text-white shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                  }`}
+                >
+                  {yr.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Direct Month Jump Dropdown */}
+            <select
+              value={filters.selectedMonth || 'all'}
+              aria-label="اختيار شهر مباشر في مركز استعلام الشهور"
+              onChange={(e) => {
+                const mk = e.target.value;
+                selectMonthCenter(mk);
+                if (mk.startsWith('2026-')) setMonthCenterYear('2026');
+                else if (mk.startsWith('2027-')) setMonthCenterYear('2027');
+              }}
+              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-slate-800 dark:text-slate-100 cursor-pointer"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
-              <span>إلغاء فلتر الشهر</span>
-            </button>
-          )}
+              <option value="all">انتقال سريع للشهر...</option>
+              <optgroup label="شهور سنة 2026">
+                {months2026.map((m) => (
+                  <option key={m} value={m}>
+                    {formatMonthYearArabic(m)} ({monthsAnalyticsMap[m]?.totalUniqueOrders || 0})
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="شهور سنة 2027">
+                {months2027.map((m) => (
+                  <option key={m} value={m}>
+                    {formatMonthYearArabic(m)} ({monthsAnalyticsMap[m]?.totalUniqueOrders || 0})
+                  </option>
+                ))}
+              </optgroup>
+              {otherMonths.length > 0 && (
+                <optgroup label="سنوات أخرى">
+                  {otherMonths.map((m) => (
+                    <option key={m} value={m}>
+                      {formatMonthYearArabic(m)} ({monthsAnalyticsMap[m]?.totalUniqueOrders || 0})
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+
+            {filters.selectedMonth && filters.selectedMonth !== 'all' && (
+              <button
+                type="button"
+                onClick={() => selectMonthCenter('all')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-slate-700 dark:text-slate-300 hover:text-rose-600 border border-slate-200 dark:border-slate-700 text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>إلغاء فلتر الشهر</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Month Ribbon */}
@@ -762,8 +846,11 @@ export const SmartSearchStudio: React.FC<SmartSearchStudioProps> = ({
             </div>
           </button>
 
-          {availableMonths.map((m) => {
-            const data = monthsAnalyticsMap[m];
+          {visibleMonthsInRibbon.map((m) => {
+            const data = monthsAnalyticsMap[m] || {
+              contractCount: 0,
+              deliveryCount: 0,
+            };
             const isSelected = filters.selectedMonth === m;
             return (
               <button
@@ -1370,8 +1457,8 @@ export const SmartSearchStudio: React.FC<SmartSearchStudioProps> = ({
             )}
           </div>
 
-          {/* 8 Category Tally Cards Grid */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5">
+          {/* 9 Category Tally Cards Grid (All + 8 Categories) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
             <button
               type="button"
               onClick={() => updateFilter('category', 'all')}

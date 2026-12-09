@@ -75,6 +75,11 @@ export const salesJobOrderCreateSchema = z
       .min(1, 'كود الموديل مطلوب (Room model code is required)')
       .max(200, 'كود الموديل يتجاوز الحد المسموح'),
 
+    category: z.string().min(1).max(64).optional(),
+    sub_category: z.string().min(1).max(160).optional(),
+    model_name: z.string().min(1).max(160).optional(),
+    build_type: z.enum(['ستاندر', 'مخصوص', 'تعديل وصيانة']).optional(),
+
     contract_date: z
       .string()
       .regex(DATE_ISO_REGEX, 'صيغة تاريخ التعاقد غير صحيحة، يجب أن تكون YYYY-MM-DD'),
@@ -122,6 +127,11 @@ export const salesJobOrderUpdateSchema = z
       .min(1, 'كود الموديل لا يمكن أن يكون فارغاً')
       .max(200, 'كود الموديل يتجاوز الحد المسموح')
       .optional(),
+
+    category: z.string().min(1).max(64).optional(),
+    sub_category: z.string().min(1).max(160).optional(),
+    model_name: z.string().min(1).max(160).optional(),
+    build_type: z.enum(['ستاندر', 'مخصوص', 'تعديل وصيانة']).optional(),
 
     general_specs: z
       .string()

@@ -4,6 +4,13 @@ import {
   JobOrderPopulated,
   TruckManifest,
 } from '../types';
+import {
+  StaffMember,
+  StageMaterialTransaction,
+  WarehouseItem,
+  WeeklyCostClosure,
+} from './weeklyCostingEngine';
+import { buildRepairedBaselineOrderUpdate } from './baselineSync';
 
 export const DEMO_SESSION_FLAG_KEY = 'al_najjar_dev_demo_active';
 export const DEMO_DATA_STORAGE_KEY = 'al_najjar_dev_demo_workspace_v1';
@@ -13,6 +20,10 @@ export interface LocalWorkspaceSnapshot {
   customers: Customer[];
   truckManifests: TruckManifest[];
   deliveryReceipts: DeliveryReceiptRecord[];
+  warehouseItems?: WarehouseItem[];
+  stageMaterialTxns?: StageMaterialTransaction[];
+  staffRoster?: StaffMember[];
+  weeklyCostClosures?: WeeklyCostClosure[];
   updatedAt: string;
 }
 
@@ -100,13 +111,25 @@ export function loadLocalWorkspaceState(
     customers: Customer[];
     truckManifests: TruckManifest[];
     deliveryReceipts: DeliveryReceiptRecord[];
+    warehouseItems?: WarehouseItem[];
+    stageMaterialTxns?: StageMaterialTransaction[];
+    staffRoster?: StaffMember[];
+    weeklyCostClosures?: WeeklyCostClosure[];
   },
   customStorage?: StorageLike | null
 ): LocalWorkspaceSnapshot {
   const storage = getSafeStorage(customStorage);
+  const baseDefaults = {
+    ...defaults,
+    warehouseItems: defaults.warehouseItems || [],
+    stageMaterialTxns: defaults.stageMaterialTxns || [],
+    staffRoster: defaults.staffRoster || [],
+    weeklyCostClosures: defaults.weeklyCostClosures || [],
+  };
+
   if (!storage) {
     return {
-      ...defaults,
+      ...baseDefaults,
       updatedAt: new Date().toISOString(),
     };
   }
@@ -115,25 +138,68 @@ export function loadLocalWorkspaceState(
     const raw = storage.getItem(DEMO_DATA_STORAGE_KEY);
     if (!raw) {
       return {
-        ...defaults,
+        ...baseDefaults,
         updatedAt: new Date().toISOString(),
       };
     }
     const parsed = JSON.parse(raw) as Partial<LocalWorkspaceSnapshot>;
+    const parsedOrders = Array.isArray(parsed.orders) ? parsed.orders : baseDefaults.orders;
+    const baselineById = new Map(baseDefaults.orders.map((o) => [o.id, o]));
+    const repairedParsedOrders = parsedOrders.map((ord) => {
+      const baseline = baselineById.get(ord.id);
+      if (!baseline) return ord;
+      const repair = buildRepairedBaselineOrderUpdate(ord, baseline);
+      if (!repair) return ord;
+      const patched: JobOrderPopulated = { ...ord };
+      if (repair.contract_date) patched.contract_date = repair.contract_date;
+      if (repair.delivery_date) patched.delivery_date = repair.delivery_date;
+      return patched;
+    });
+    const existingOrderIds = new Set(repairedParsedOrders.map((o) => o.id));
+    const missingBaselineOrders = baseDefaults.orders.filter((o) => !existingOrderIds.has(o.id));
+    const mergedOrders =
+      missingBaselineOrders.length > 0
+        ? [...repairedParsedOrders, ...missingBaselineOrders]
+        : repairedParsedOrders;
+
+    const parsedCustomers = Array.isArray(parsed.customers)
+      ? parsed.customers
+      : baseDefaults.customers;
+    const existingCustomerIds = new Set(parsedCustomers.map((c) => c.id));
+    const missingBaselineCustomers = baseDefaults.customers.filter(
+      (c) => !existingCustomerIds.has(c.id)
+    );
+    const mergedCustomers =
+      missingBaselineCustomers.length > 0
+        ? [...parsedCustomers, ...missingBaselineCustomers]
+        : parsedCustomers;
+
     return {
-      orders: Array.isArray(parsed.orders) ? parsed.orders : defaults.orders,
-      customers: Array.isArray(parsed.customers) ? parsed.customers : defaults.customers,
+      orders: mergedOrders,
+      customers: mergedCustomers,
       truckManifests: Array.isArray(parsed.truckManifests)
         ? parsed.truckManifests
-        : defaults.truckManifests,
+        : baseDefaults.truckManifests,
       deliveryReceipts: Array.isArray(parsed.deliveryReceipts)
         ? parsed.deliveryReceipts
-        : defaults.deliveryReceipts,
+        : baseDefaults.deliveryReceipts,
+      warehouseItems: Array.isArray(parsed.warehouseItems)
+        ? parsed.warehouseItems
+        : baseDefaults.warehouseItems,
+      stageMaterialTxns: Array.isArray(parsed.stageMaterialTxns)
+        ? parsed.stageMaterialTxns
+        : baseDefaults.stageMaterialTxns,
+      staffRoster: Array.isArray(parsed.staffRoster)
+        ? parsed.staffRoster
+        : baseDefaults.staffRoster,
+      weeklyCostClosures: Array.isArray(parsed.weeklyCostClosures)
+        ? parsed.weeklyCostClosures
+        : baseDefaults.weeklyCostClosures,
       updatedAt: parsed.updatedAt || new Date().toISOString(),
     };
   } catch {
     return {
-      ...defaults,
+      ...baseDefaults,
       updatedAt: new Date().toISOString(),
     };
   }

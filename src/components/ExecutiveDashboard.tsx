@@ -147,7 +147,12 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
     () => computeMonthlySummaryMap(orders.filter((o) => !o.is_archived)),
     [orders]
   );
-  const recentMonths = useMemo(() => availableMonths.slice(0, 4), [availableMonths]);
+  const recentMonths = useMemo(() => {
+    const active = availableMonths.filter(
+      (m) => (monthsMap[m]?.contractCount || 0) > 0 || (monthsMap[m]?.deliveryCount || 0) > 0
+    );
+    return (active.length > 0 ? active : availableMonths).slice(0, 4);
+  }, [availableMonths, monthsMap]);
 
   const detectedMonth = useMemo(
     () => detectMonthQueryFromText(quickQuery, availableMonths),
@@ -398,7 +403,7 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
               type="text"
               value={quickQuery}
               onChange={(e) => setQuickQuery(e.target.value)}
-              placeholder="وصول سريع: اكتب اسم العميل، رقم الأمر JO-...، الهاتف، أو اسم الشهر (سبتمبر، أكتوبر، نوفمبر)..."
+              placeholder="وصول سريع: اكتب اسم العميل، رقم الأمر JO-...، الهاتف، أو اسم الشهر (نوفمبر 2026، يناير 2027)..."
               className="w-full pr-10 pl-10 py-3 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 focus:border-[#C6A355] text-slate-900 dark:text-slate-100 text-xs sm:text-sm font-bold outline-none transition-colors"
             />
             {quickQuery && (
@@ -501,27 +506,36 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Snapshot A: Active Workshop Rooms Load */}
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                <Layers className="w-4 h-4 text-[#C6A355]" />
-                <span>توزيع الغرف الجارية بالورش الآن</span>
+                <Layers className="w-4 h-4 text-[#C6A355] shrink-0" />
+                <span>توزيع الغرف بالورش الآن</span>
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 اضغط على أي تصنيف لفتح حصره الكامل في «البحث الشامل»
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => onOpenSmartSearch({})}
-              className="text-xs font-black text-[#233B5D] dark:text-[#8CB4D9] hover:underline cursor-pointer whitespace-nowrap shrink-0"
-            >
-              الحصر الشامل ←
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => onNavigateTab('orders')}
+                className="px-2.5 py-1 rounded-xl bg-[#16253B] text-white text-[11px] font-black font-mono tabular-nums hover:bg-[#233B5D] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                كافة الجارية ({radarMetrics.activeCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenSmartSearch({})}
+                className="text-xs font-black text-[#233B5D] dark:text-[#8CB4D9] hover:underline cursor-pointer whitespace-nowrap"
+              >
+                الحصر الشامل ←
+              </button>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-            {FURNITURE_CATEGORIES.slice(0, 7).map((cat) => {
+            {FURNITURE_CATEGORIES.map((cat) => {
               const count = activeCategoryCounts[cat.id] || 0;
               const pct =
                 radarMetrics.activeCount > 0 ? Math.round((count / radarMetrics.activeCount) * 100) : 0;
@@ -544,16 +558,6 @@ export const ExecutiveDashboard: React.FC<ExecutiveDashboardProps> = ({
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={() => onNavigateTab('orders')}
-              className="p-3 rounded-2xl bg-[#16253B] text-white text-right transition-colors cursor-pointer hover:bg-[#233B5D]"
-            >
-              <div className="text-[11px] font-black text-[#E6C87E]">كافة الجارية</div>
-              <div className="text-lg font-black font-mono tabular-nums mt-1.5">
-                {radarMetrics.activeCount}
-              </div>
-            </button>
           </div>
         </div>
 

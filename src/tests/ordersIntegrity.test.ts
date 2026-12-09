@@ -126,6 +126,11 @@ test('multi-order customers have distinct primary sheets per order and critical 
     'cust-adeeb-janat',
     'cust-mazen-behnsawy',
     'cust-ahmed-taleb',
+    'cust-hossam-azmazy',
+    'cust-hany-tawfik',
+    'cust-gamal-shawky',
+    'cust-shady-samir',
+    'cust-ganna-tamer',
   ];
 
   for (const custId of multiOrderCustomers) {
@@ -182,6 +187,68 @@ test('multi-order customers have distinct primary sheets per order and critical 
     byId.get('ord-zeinab-1')?.job_details?.paint_details?.includes('اغمق درجتين'),
     'ord-zeinab-1 must reflect updated paint_details (اغمق درجتين)'
   );
+
+  // Spot-check the 7 newly imported factory job orders
+  assert.equal(populated.filter((o) => o.customer_id === 'cust-hossam-azmazy').length, 4);
+  assert.equal(byId.get('ord-hossam-azmazy-1')?.category, 'master_bedroom');
+  assert.equal(byId.get('ord-hossam-azmazy-2')?.category, 'master_bedroom');
+  assert.equal(byId.get('ord-hossam-azmazy-3')?.category, 'living_room');
+  assert.equal(byId.get('ord-hossam-azmazy-4')?.category, 'master_bedroom');
+  assert.equal(byId.get('ord-enas-kamal-1')?.category, 'living_room');
+  assert.equal(byId.get('ord-hany-tawfik-1')?.category, 'living_room');
+  assert.equal(byId.get('ord-hany-tawfik-2')?.category, 'shoe_cabinet');
+
+  // Spot-check جمال الدين شوقي شلبي (الشايب) 7 orders (5 multi-page PDFs + 2 JPEGs)
+  assert.equal(populated.filter((o) => o.customer_id === 'cust-gamal-shawky').length, 7);
+  assert.equal(byId.get('ord-gamal-shawky-1')?.category, 'youth_bedroom');
+  assert.equal(byId.get('ord-gamal-shawky-2')?.category, 'youth_bedroom');
+  assert.equal(byId.get('ord-gamal-shawky-3')?.category, 'master_bedroom');
+  assert.equal(byId.get('ord-gamal-shawky-4')?.category, 'living_room');
+  assert.equal(byId.get('ord-gamal-shawky-5')?.category, 'dining_room');
+  assert.equal(byId.get('ord-gamal-shawky-6')?.category, 'lazy_boy');
+  assert.equal(byId.get('ord-gamal-shawky-7')?.category, 'shoe_cabinet');
+
+  // Verify exact work-order sheet contract & delivery dates on newly added orders
+  assert.equal(byId.get('ord-mostafa-kamal-new-1')?.contract_date, '2026-11-20');
+  assert.equal(byId.get('ord-mostafa-kamal-new-1')?.delivery_date, '2026-12-20');
+  assert.equal(byId.get('ord-nourhan-gamal-new-1')?.contract_date, '2026-11-25');
+  assert.equal(byId.get('ord-nourhan-gamal-new-1')?.delivery_date, '2026-12-20');
+  assert.equal(byId.get('ord-ahmed-imam-1')?.delivery_date, '2027-12-20');
+  assert.equal(byId.get('ord-ahmed-imam-2')?.delivery_date, '2027-12-20');
+  assert.equal(byId.get('ord-ahmed-imam-3')?.delivery_date, '2026-12-20');
+  assert.equal(byId.get('ord-mina-tharwat-1')?.contract_date, '2026-11-27');
+  assert.equal(byId.get('ord-mina-tharwat-1')?.delivery_date, '2027-12-18');
+  assert.equal(byId.get('ord-mina-tharwat-2')?.contract_date, '2026-11-27');
+  assert.equal(byId.get('ord-mina-tharwat-2')?.delivery_date, '2026-12-18');
+  assert.equal(byId.get('ord-yasser-fathy-1')?.contract_date, '2026-11-21');
+  assert.equal(byId.get('ord-yasser-fathy-1')?.delivery_date, '2027-12-15');
+  assert.equal(byId.get('ord-youssef-refaat-1')?.contract_date, '2026-11-28');
+  assert.equal(byId.get('ord-youssef-refaat-1')?.delivery_date, '2026-12-05');
+  assert.equal(byId.get('ord-wael-shoukry-1')?.delivery_date, '2027-01-01');
+
+  // Spot-check كابتن شادى سمير 6 orders (6 multi-page PDFs + 27 rendered JPEG pages)
+  const shadyOrders = populated.filter((o) => o.customer_id === 'cust-shady-samir');
+  assert.equal(shadyOrders.length, 6, 'كابتن شادى سمير must have 6 wardrobe/dressing orders');
+  for (const ord of shadyOrders) {
+    assert.equal(ord.contract_date, '2026-10-14');
+    assert.equal(ord.delivery_date, '2026-01-01');
+  }
+  assert.equal(byId.get('ord-shady-samir-1')?.attachments?.length, 4);
+  assert.equal(byId.get('ord-shady-samir-2')?.attachments?.length, 7);
+  assert.equal(byId.get('ord-shady-samir-3')?.attachments?.length, 4);
+  assert.equal(byId.get('ord-shady-samir-4')?.attachments?.length, 4);
+  assert.equal(byId.get('ord-shady-samir-5')?.attachments?.length, 6);
+  assert.equal(byId.get('ord-shady-samir-6')?.attachments?.length, 8);
+
+  // Spot-check جنه تامر الليثى 2 orders
+  const gannaOrders = populated.filter((o) => o.customer_id === 'cust-ganna-tamer');
+  assert.equal(gannaOrders.length, 2, 'جنه تامر الليثى must have 2 orders');
+  assert.equal(byId.get('ord-ganna-tamer-1')?.category, 'living_room');
+  assert.equal(byId.get('ord-ganna-tamer-1')?.contract_date, '2026-06-06');
+  assert.equal(byId.get('ord-ganna-tamer-1')?.delivery_date, '2026-09-30');
+  assert.equal(byId.get('ord-ganna-tamer-2')?.category, 'shoe_cabinet');
+  assert.equal(byId.get('ord-ganna-tamer-2')?.contract_date, '2026-06-06');
+  assert.equal(byId.get('ord-ganna-tamer-2')?.delivery_date, '2026-09-30');
 });
 
 test('buildRepairedBaselineOrderUpdate repairs broken/stale baseline records and preserves live workflow state', () => {
@@ -258,6 +325,25 @@ test('buildRepairedBaselineOrderUpdate repairs broken/stale baseline records and
     job_details: reorderedKeysDetails,
   };
   assert.equal(buildRepairedBaselineOrderUpdate(reorderedDoc, baseline, '2026-10-02T00:00:00Z'), null);
+
+  // 5. Known stale baseline dates are repaired when untouched, while custom user dates stay intact
+  const yasserBaseline = populated.find((o) => o.id === 'ord-yasser-fathy-1')!;
+  const staleDateDoc = {
+    ...yasserBaseline,
+    contract_date: '2026-11-15',
+    delivery_date: '2026-12-20',
+  };
+  const dateRepair = buildRepairedBaselineOrderUpdate(staleDateDoc, yasserBaseline, '2026-12-01T00:00:00Z');
+  assert.ok(dateRepair);
+  assert.equal(dateRepair.contract_date, '2026-11-21');
+  assert.equal(dateRepair.delivery_date, '2027-12-15');
+
+  const customDateDoc = {
+    ...yasserBaseline,
+    contract_date: '2026-11-21',
+    delivery_date: '2027-03-01',
+  };
+  assert.equal(buildRepairedBaselineOrderUpdate(customDateDoc, yasserBaseline, '2026-12-01T00:00:00Z'), null);
 });
 
 test('buildRepairedBaselineCustomerUpdate repairs empty/shared placeholder phones and preserves custom phones', () => {

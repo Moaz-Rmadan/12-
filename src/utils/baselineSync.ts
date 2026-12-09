@@ -33,8 +33,30 @@ export function stableStringify(value: unknown): string {
 }
 
 /**
+ * Baseline orders whose initial seeded dates were corrected from original work-order sheets.
+ * Only repairs when an existing persisted record still holds the exact stale seeded date,
+ * ensuring any custom user date modification is never overwritten.
+ */
+const KNOWN_STALE_BASELINE_DATES: Record<
+  string,
+  { contract_date?: string; delivery_date?: string }
+> = {
+  'ord-mostafa-kamal-new-1': { delivery_date: '2026-12-15' },
+  'ord-nourhan-gamal-new-1': { contract_date: '2026-11-21', delivery_date: '2026-12-18' },
+  'ord-ahmed-imam-3': { delivery_date: '2027-12-20' },
+  'ord-mina-tharwat-1': { contract_date: '2026-11-20', delivery_date: '2026-12-15' },
+  'ord-mina-tharwat-2': { contract_date: '2026-11-20', delivery_date: '2026-12-15' },
+  'ord-yasser-fathy-1': { contract_date: '2026-11-15', delivery_date: '2026-12-20' },
+  'ord-yasser-fathy-2': { contract_date: '2026-11-15', delivery_date: '2026-12-20' },
+  'ord-yasser-fathy-3': { contract_date: '2026-11-15', delivery_date: '2026-12-20' },
+  'ord-yasser-fathy-4': { contract_date: '2026-11-15', delivery_date: '2026-12-20' },
+  'ord-yasser-fathy-5': { contract_date: '2026-11-15', delivery_date: '2026-12-20' },
+  'ord-youssef-refaat-1': { contract_date: '2026-11-18', delivery_date: '2026-12-10' },
+};
+
+/**
  * Pure helper to determine whether an existing Firestore baseline document needs
- * non-destructive repair of attachments, job_details, or baseline specs without
+ * non-destructive repair of attachments, job_details, dates, or baseline specs without
  * overwriting live operational status, stage, archive flag, or financials.
  */
 export function buildRepairedBaselineOrderUpdate(
@@ -88,6 +110,26 @@ export function buildRepairedBaselineOrderUpdate(
     (!existingDoc.general_specs || existingDoc.id === 'ord-salma-2')
   ) {
     updates.general_specs = baselineOrder.general_specs;
+  }
+
+  const staleDates = KNOWN_STALE_BASELINE_DATES[baselineOrder.id];
+  if (staleDates && !isCustomUserEditedDetails) {
+    if (
+      staleDates.contract_date &&
+      existingDoc.contract_date === staleDates.contract_date &&
+      baselineOrder.contract_date &&
+      baselineOrder.contract_date !== staleDates.contract_date
+    ) {
+      updates.contract_date = baselineOrder.contract_date;
+    }
+    if (
+      staleDates.delivery_date &&
+      existingDoc.delivery_date === staleDates.delivery_date &&
+      baselineOrder.delivery_date &&
+      baselineOrder.delivery_date !== staleDates.delivery_date
+    ) {
+      updates.delivery_date = baselineOrder.delivery_date;
+    }
   }
 
   if (

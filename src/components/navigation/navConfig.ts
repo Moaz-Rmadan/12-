@@ -17,6 +17,7 @@ import {
   PackageCheck,
   Archive,
   Sliders,
+  Calculator,
   LucideIcon,
 } from 'lucide-react';
 
@@ -167,6 +168,20 @@ export const NAV_GROUPS: NavGroupConfig[] = [
         shortLabel: 'التسليمات',
         icon: FileText,
         description: 'سجل التسليمات والأرشفة الشهرية',
+      },
+      {
+        id: 'costing-studio',
+        label: 'حساب التكاليف والربحية',
+        shortLabel: 'التكاليف والربحية',
+        icon: Calculator,
+        description: 'حاسبة تكلفة أمر شغل، تجميعة عميل، أو مجموعة أوامر عدة عملاء',
+      },
+      {
+        id: 'weekly-costing',
+        label: 'التكاليف الأسبوعية والمخزن والرواتب',
+        shortLabel: 'الأسبوعية والمخزن',
+        icon: Hammer,
+        description: 'إقفال المصروف الأسبوعي، صرف خامات المخزن للمراحل، رواتب اليومية والإنتاج، ومصاريف السيارات والصيانة',
       },
     ],
   },

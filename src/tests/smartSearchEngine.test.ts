@@ -10,7 +10,9 @@ import {
   extractApproverName,
   filterAndSortSmartSearchOrders,
   formatMonthYearArabic,
+  getAll2026And2027Months,
   getTimePresetRange,
+  getYearMonthsList,
   normalizeIsoDate,
 } from '../utils/smartSearchEngine';
 import { Customer, DeliveryReceiptRecord, JobOrderPopulated, TruckManifest } from '../types';
@@ -416,5 +418,41 @@ test('computeMonthlySummaryMap, detectMonthQueryFromText, and selectedMonth/mont
   });
   assert.equal(octContracts.length, 3);
 });
+
+test('2026 and 2027 full 24-month continuity and explicit year disambiguation', () => {
+  const months2026 = getYearMonthsList(2026, 'asc');
+  const months2027 = getYearMonthsList(2027, 'asc');
+  assert.equal(months2026.length, 12);
+  assert.equal(months2027.length, 12);
+  assert.equal(months2026[0], '2026-01');
+  assert.equal(months2026[11], '2026-12');
+  assert.equal(months2027[0], '2027-01');
+  assert.equal(months2027[11], '2027-12');
+
+  const combined = getAll2026And2027Months(['2025-12']);
+  assert.equal(combined.length, 25);
+
+  const { availableMonths, monthsMap } = computeMonthlySummaryMap(sampleOrders);
+  for (const mk of [...months2026, ...months2027]) {
+    assert.ok(availableMonths.includes(mk), `Missing month ${mk}`);
+    assert.ok(monthsMap[mk], `Missing summary entry for ${mk}`);
+  }
+
+  assert.equal(formatMonthYearArabic('2027-01'), 'يناير 2027');
+  assert.equal(formatMonthYearArabic('2027-12'), 'ديسمبر 2027');
+
+  // Without explicit year, current year 2026 takes priority
+  assert.equal(detectMonthQueryFromText('نوفمبر', availableMonths), '2026-11');
+  assert.equal(detectMonthQueryFromText('شهر 1', availableMonths), '2026-01');
+  assert.equal(detectMonthQueryFromText('شهر 11', availableMonths), '2026-11');
+
+  // With explicit 2027 year, 2027 month matches accurately
+  assert.equal(detectMonthQueryFromText('نوفمبر 2027', availableMonths), '2027-11');
+  assert.equal(detectMonthQueryFromText('يناير 2027', availableMonths), '2027-01');
+  assert.equal(detectMonthQueryFromText('2027-05', availableMonths), '2027-05');
+  assert.equal(detectMonthQueryFromText('03/2027', availableMonths), '2027-03');
+  assert.equal(detectMonthQueryFromText('2027/12', availableMonths), '2027-12');
+});
+
 
 

@@ -1,17 +1,30 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { CreateJobOrderPayload, OrderStatus, ProductionStage, AttachmentType, JobOrderPopulated } from '../types';
-import { X, Save, Hammer, Ruler, Paintbrush, Scissors, Plus, Trash2, Upload, Edit3, Sparkles, AlertCircle, ShieldAlert } from 'lucide-react';
+import { X, Save, Hammer, Ruler, Paintbrush, Scissors, Plus, Trash2, Upload, Edit3, Sparkles, Layers, RotateCcw } from 'lucide-react';
 import { compressImage } from '../utils/imageCompressor';
 import { useAuth } from '../contexts/AuthContext';
 import { useFeedback } from '../contexts/FeedbackContext';
 import { validateSalesCreatePayload, validateSalesUpdatePayload } from '../lib/permissions';
 import { generateNextOrderNumber } from '../lib/orderNumberService';
+import {
+  buildRoomModelCode,
+  CatalogCategoryId,
+  FurnitureCatalogConfig,
+  mergeCatalogConfig,
+  ORDER_BUILD_TYPES,
+  OrderBuildType,
+} from '../utils/furnitureCatalog';
+import {
+  FURNITURE_CATEGORIES,
+  inferOrderTaxonomy,
+} from '../utils/furnitureClassifier';
 
 interface OrderFormModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmit: (payload: CreateJobOrderPayload, orderId?: string) => void;
   orderToEdit?: JobOrderPopulated | null;
+  modelCatalog?: FurnitureCatalogConfig | null;
 }
 
 export const OrderFormModal: React.FC<OrderFormModalProps> = ({
@@ -19,6 +32,7 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   onClose,
   onSubmit,
   orderToEdit,
+  modelCatalog,
 }) => {
   const isEditMode = Boolean(orderToEdit);
   const { userProfile, hasPerm } = useAuth();
@@ -26,12 +40,26 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const isSales = userProfile?.role === 'sales';
   const isDraftForbiddenEdit = isEditMode && isSales && orderToEdit?.status !== 'Draft';
 
+  const resolvedCatalog = useMemo(() => mergeCatalogConfig(modelCatalog), [modelCatalog]);
+
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
 
   const [orderNumber, setOrderNumber] = useState('');
-  const [roomModelCode, setRoomModelCode] = useState('RM-BED-LUX-01');
+  const [selectedCategory, setSelectedCategory] = useState<CatalogCategoryId>('master_bedroom');
+  const [subCategory, setSubCategory] = useState<string>(
+    resolvedCatalog.categories.master_bedroom.subCategories[0]?.name || ''
+  );
+  const [selectedCatalogModel, setSelectedCatalogModel] = useState<string>(
+    resolvedCatalog.categories.master_bedroom.models[0] || 'روما'
+  );
+  const [customModelName, setCustomModelName] = useState<string>('');
+  const [buildType, setBuildType] = useState<OrderBuildType>('ستاندر');
+  const [isManualCodeOverride, setIsManualCodeOverride] = useState<boolean>(false);
+  const [isManualWorkshopSpecs, setIsManualWorkshopSpecs] = useState<boolean>(false);
+
+  const [roomModelCode, setRoomModelCode] = useState('نوم روما ستاندر');
   const [contractDate, setContractDate] = useState(new Date().toISOString().split('T')[0]);
   const [deliveryDate, setDeliveryDate] = useState(
     new Date(Date.now() + 25 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
@@ -42,8 +70,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
   const [totalPrice, setTotalPrice] = useState<number>(0);
   const [depositPaid, setDepositPaid] = useState<number>(0);
 
-  const [dimensionsCm, setDimensionsCm] = useState('الدولاب: 280 × 220 × 65 سم | السرير: 180 × 200 سم');
-  const [woodType, setWoodType] = useState('خشب زان أحمر روماني + أبلكاش سه');
+  const [dimensionsCm, setDimensionsCm] = useState('الدولاب: 260×220×65 سم | السرير: مرتبة 180×200 سم');
+  const [woodType, setWoodType] = useState('خشب زان أحمر روماني + كاونتر كونتر بلي وود');
   const [paintDetails, setPaintDetails] = useState('دهان بولي يوريثان مط عالي الثبات على قشرة أرو');
   const [fabricSource, setFabricSource] = useState('وكالة النحاس للأقمشة - قطيفة فاخرة');
   const [colorCode, setColorCode] = useState('VELVET-NVY-904');
@@ -54,8 +82,38 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     Array<{ file_type: AttachmentType; file_url: string; title: string }>
   >([]);
 
+  const currentCategoryConfig = resolvedCatalog.categories[selectedCategory];
+  const effectiveModelName =
+    selectedCatalogModel === '__custom__' ? customModelName.trim() : selectedCatalogModel;
+
   useEffect(() => {
     if (orderToEdit) {
+      const inferred = inferOrderTaxonomy(orderToEdit);
+      const editCategory: CatalogCategoryId =
+        inferred.category !== 'all' && inferred.category !== 'other'
+          ? inferred.category
+          : 'master_bedroom';
+      const catCfg = resolvedCatalog.categories[editCategory];
+      const existingModelRaw =
+        orderToEdit.model_name?.trim() ||
+        inferred.canonicalModel
+          .replace(/^(نوم|شبابي|سفرة|انتريه|ركنة)\s+/g, '')
+          .trim();
+      const matchedInCatalog = catCfg.models.find((m) => m === existingModelRaw);
+
+      setSelectedCategory(editCategory);
+      setSubCategory(orderToEdit.sub_category || catCfg.subCategories[0]?.name || '');
+      if (matchedInCatalog) {
+        setSelectedCatalogModel(matchedInCatalog);
+        setCustomModelName('');
+      } else {
+        setSelectedCatalogModel('__custom__');
+        setCustomModelName(existingModelRaw || orderToEdit.room_model_code);
+      }
+      setBuildType(orderToEdit.build_type || inferred.buildType);
+      setIsManualCodeOverride(true);
+      setIsManualWorkshopSpecs(true);
+
       setCustomerName(orderToEdit.customer?.name || '');
       setCustomerPhone(orderToEdit.customer?.phone || '');
       setCustomerAddress(orderToEdit.customer?.address || '');
@@ -91,12 +149,30 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       }
     } else {
       // New Order defaults: force Draft status
+      const defaultCatCfg = resolvedCatalog.categories.master_bedroom;
+      const defaultModel = defaultCatCfg.models[0] || 'روما';
+      const defaultSub = defaultCatCfg.subCategories[0]?.name || '';
+      setSelectedCategory('master_bedroom');
+      setSubCategory(defaultSub);
+      setSelectedCatalogModel(defaultModel);
+      setCustomModelName('');
+      setBuildType('ستاندر');
+      setIsManualCodeOverride(false);
+      setIsManualWorkshopSpecs(false);
+
       setStatus('Draft');
       setCustomerName('');
       setCustomerPhone('');
       setCustomerAddress('');
       generateNextOrderNumber().then((num) => setOrderNumber(num));
-      setRoomModelCode('RM-BED-LUX-01');
+      setRoomModelCode(
+        buildRoomModelCode({
+          category: 'master_bedroom',
+          modelName: defaultModel,
+          buildType: 'ستاندر',
+          subCategory: defaultSub,
+        })
+      );
       setContractDate(new Date().toISOString().split('T')[0]);
       setDeliveryDate(
         new Date(Date.now() + 25 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]
@@ -105,8 +181,8 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       setCurrentStage('لم يبدأ');
       setTotalPrice(isSales ? 0 : 150000);
       setDepositPaid(isSales ? 0 : 80000);
-      setDimensionsCm('الدولاب: 280 × 220 × 65 سم | السرير: 180 × 200 سم');
-      setWoodType('خشب زان أحمر روماني + أبلكاش سه');
+      setDimensionsCm(defaultCatCfg.defaultDimensions);
+      setWoodType(defaultCatCfg.defaultWoodType);
       setPaintDetails('دهان بولي يوريثان مط عالي الثبات على قشرة أرو');
       setFabricSource('وكالة النحاس للأقمشة - قطيفة فاخرة');
       setColorCode('VELVET-NVY-904');
@@ -114,7 +190,91 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       setInstallationNotes('تركيب دور 2، التأكد من استواء الأرضيات');
       setAttachmentsList([]);
     }
-  }, [orderToEdit, isOpen, isSales]);
+  }, [orderToEdit, isOpen, isSales, resolvedCatalog]);
+
+  const syncGeneratedCode = (params: {
+    category: CatalogCategoryId;
+    model: string;
+    build: OrderBuildType;
+    sub: string;
+    force?: boolean;
+  }) => {
+    if (isManualCodeOverride && !params.force) return;
+    setRoomModelCode(
+      buildRoomModelCode({
+        category: params.category,
+        modelName: params.model,
+        buildType: params.build,
+        subCategory: params.sub,
+      })
+    );
+  };
+
+  const handleCategoryChange = (nextCat: CatalogCategoryId) => {
+    setSelectedCategory(nextCat);
+    const cfg = resolvedCatalog.categories[nextCat];
+    const nextSub = cfg.subCategories[0]?.name || '';
+    const nextModel = cfg.models[0] || '';
+    setSubCategory(nextSub);
+    setSelectedCatalogModel(nextModel || '__custom__');
+    setCustomModelName('');
+    setIsManualCodeOverride(false);
+    syncGeneratedCode({
+      category: nextCat,
+      model: nextModel,
+      build: buildType,
+      sub: nextSub,
+      force: true,
+    });
+    if (!isEditMode && !isManualWorkshopSpecs) {
+      setDimensionsCm(cfg.subCategories[0]?.defaultDimensions || cfg.defaultDimensions);
+      setWoodType(cfg.defaultWoodType);
+    }
+  };
+
+  const handleSubCategoryChange = (nextSubName: string) => {
+    setSubCategory(nextSubName);
+    const subObj = currentCategoryConfig.subCategories.find((s) => s.name === nextSubName);
+    if (!isEditMode && !isManualWorkshopSpecs && subObj?.defaultDimensions) {
+      setDimensionsCm(subObj.defaultDimensions);
+    }
+    syncGeneratedCode({
+      category: selectedCategory,
+      model: effectiveModelName,
+      build: buildType,
+      sub: nextSubName,
+    });
+  };
+
+  const handleCatalogModelChange = (nextVal: string) => {
+    setSelectedCatalogModel(nextVal);
+    if (nextVal !== '__custom__') {
+      setCustomModelName('');
+      syncGeneratedCode({
+        category: selectedCategory,
+        model: nextVal,
+        build: buildType,
+        sub: subCategory,
+      });
+    } else if (!isManualCodeOverride) {
+      syncGeneratedCode({
+        category: selectedCategory,
+        model: customModelName,
+        build: buildType,
+        sub: subCategory,
+      });
+    }
+  };
+
+  const handleBuildTypeChange = (nextBuild: OrderBuildType) => {
+    setBuildType(nextBuild);
+    syncGeneratedCode({
+      category: selectedCategory,
+      model: effectiveModelName,
+      build: nextBuild,
+      sub: subCategory,
+    });
+  };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>, fileType: AttachmentType) => {
     const files = e.target.files;
@@ -161,11 +321,17 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       return;
     }
 
+    const resolvedModelName = effectiveModelName || undefined;
+
     if (isSales && !isEditMode) {
       const salesCheck = validateSalesCreatePayload({
         order_number: orderNumber,
         customer_id: orderToEdit?.customer_id || 'new_cust',
         room_model_code: roomModelCode,
+        category: selectedCategory,
+        sub_category: subCategory || undefined,
+        model_name: resolvedModelName,
+        build_type: buildType,
         contract_date: contractDate,
         delivery_date: deliveryDate,
         general_specs: generalSpecs,
@@ -179,6 +345,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
     if (isSales && isEditMode && orderToEdit) {
       const salesUpdateCheck = validateSalesUpdatePayload(orderToEdit, {
         room_model_code: roomModelCode,
+        category: selectedCategory,
+        sub_category: subCategory || undefined,
+        model_name: resolvedModelName,
+        build_type: buildType,
         general_specs: generalSpecs,
         delivery_date: deliveryDate,
       });
@@ -197,6 +367,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
       job_order: {
         order_number: orderNumber,
         room_model_code: roomModelCode,
+        category: selectedCategory,
+        sub_category: subCategory || undefined,
+        model_name: resolvedModelName,
+        build_type: buildType,
         contract_date: contractDate,
         delivery_date: deliveryDate,
         general_specs: generalSpecs,
@@ -326,6 +500,114 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 </h3>
               </div>
 
+              {/* Structured 3-Level Taxonomy & Model Catalog Picker */}
+              <div className="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-black text-slate-800 dark:text-slate-100">
+                    <Layers className="w-4 h-4 text-[#C6A355]" />
+                    <span>التصنيف والكتالوج القياسي للموديل</span>
+                  </div>
+                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-200/80 dark:bg-slate-900 border border-slate-300/70 dark:border-slate-700">
+                    {ORDER_BUILD_TYPES.map((bt) => (
+                      <button
+                        key={bt}
+                        type="button"
+                        onClick={() => handleBuildTypeChange(bt)}
+                        className={`px-3 py-1 rounded-lg text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0 ${
+                          buildType === bt
+                            ? 'bg-[#16253B] text-white shadow-xs'
+                            : 'bg-white/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-700'
+                        }`}
+                      >
+                        {bt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <label htmlFor="order-category-select" className="block text-[11px] font-black text-slate-500 dark:text-slate-400 px-1">
+                      1. التصنيف الرئيسي *
+                    </label>
+                    <select
+                      id="order-category-select"
+                      value={selectedCategory}
+                      onChange={(e) => handleCategoryChange(e.target.value as CatalogCategoryId)}
+                      className="w-full px-3.5 py-2.5 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 cursor-pointer focus:ring-2 focus:ring-amber-500 outline-none"
+                    >
+                      {FURNITURE_CATEGORIES.map((cat) => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="order-subcategory-select" className="block text-[11px] font-black text-slate-500 dark:text-slate-400 px-1">
+                      2. النوع / التكوين الفرعي
+                    </label>
+                    <select
+                      id="order-subcategory-select"
+                      value={subCategory}
+                      onChange={(e) => handleSubCategoryChange(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 cursor-pointer focus:ring-2 focus:ring-amber-500 outline-none"
+                    >
+                      {currentCategoryConfig.subCategories.map((sub) => (
+                        <option key={sub.id} value={sub.name}>
+                          {sub.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label htmlFor="order-model-select" className="block text-[11px] font-black text-slate-500 dark:text-slate-400 px-1">
+                      3. الموديل القياسي
+                    </label>
+                    <select
+                      id="order-model-select"
+                      value={selectedCatalogModel}
+                      onChange={(e) => handleCatalogModelChange(e.target.value)}
+                      className="w-full px-3.5 py-2.5 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 cursor-pointer focus:ring-2 focus:ring-amber-500 outline-none"
+                    >
+                      {currentCategoryConfig.models.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                      <option value="__custom__">موديل مخصص / كتابة يدوية...</option>
+                    </select>
+                  </div>
+                </div>
+
+                {selectedCatalogModel === '__custom__' && (
+                  <div className="space-y-1.5">
+                    <label htmlFor="order-custom-model-input" className="block text-[11px] font-black text-slate-500 dark:text-slate-400 px-1">
+                      اسم الموديل المخصص
+                    </label>
+                    <input
+                      id="order-custom-model-input"
+                      type="text"
+                      placeholder="اكتب اسم الموديل المخصص (مثال: تاج محل أو نموذج من صورة العميل)..."
+                      value={customModelName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCustomModelName(val);
+                        syncGeneratedCode({
+                          category: selectedCategory,
+                          model: val,
+                          build: buildType,
+                          sub: subCategory,
+                        });
+                      }}
+                      className="w-full px-3.5 py-2.5 text-xs font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 outline-none"
+                    />
+                  </div>
+                )}
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-5">
                 <div className="space-y-1.5">
                   <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase px-1">رقم الأمر *</label>
@@ -339,13 +621,40 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase px-1">كود الموديل *</label>
+                  <div className="flex items-center justify-between gap-2 px-1">
+                    <label htmlFor="order-room-model-code" className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase">
+                      كود / مسمى الموديل *
+                    </label>
+                    {isManualCodeOverride && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsManualCodeOverride(false);
+                          syncGeneratedCode({
+                            category: selectedCategory,
+                            model: effectiveModelName,
+                            build: buildType,
+                            sub: subCategory,
+                            force: true,
+                          });
+                        }}
+                        className="inline-flex items-center gap-1 text-[10px] font-bold text-[#233B5D] dark:text-[#8CB4D9] hover:underline cursor-pointer"
+                      >
+                        <RotateCcw className="w-3 h-3" />
+                        <span>مزامنة من الكتالوج</span>
+                      </button>
+                    )}
+                  </div>
                   <input
+                    id="order-room-model-code"
                     type="text"
                     required
-                    placeholder="RM-BED-09"
+                    placeholder="نوم روما ستاندر"
                     value={roomModelCode}
-                    onChange={(e) => setRoomModelCode(e.target.value)}
+                    onChange={(e) => {
+                      setIsManualCodeOverride(true);
+                      setRoomModelCode(e.target.value);
+                    }}
                     className="w-full px-4 py-3 text-xs sm:text-sm font-black rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50 text-slate-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-none transition-all shadow-inner"
                   />
                 </div>
@@ -473,7 +782,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                     type="text"
                     placeholder="مثال: 240 × 220 × 65 سم"
                     value={dimensionsCm}
-                    onChange={(e) => setDimensionsCm(e.target.value)}
+                    onChange={(e) => {
+                      setIsManualWorkshopSpecs(true);
+                      setDimensionsCm(e.target.value);
+                    }}
                     className="w-full px-4 py-3 text-xs sm:text-sm font-black rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-mono focus:ring-2 focus:ring-amber-500 outline-none shadow-sm"
                   />
                 </div>
@@ -484,7 +796,10 @@ export const OrderFormModal: React.FC<OrderFormModalProps> = ({
                     type="text"
                     placeholder="مثال: خشب زان أحمر روماني"
                     value={woodType}
-                    onChange={(e) => setWoodType(e.target.value)}
+                    onChange={(e) => {
+                      setIsManualWorkshopSpecs(true);
+                      setWoodType(e.target.value);
+                    }}
                     className="w-full px-4 py-3 text-xs sm:text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 outline-none shadow-sm"
                   />
                 </div>

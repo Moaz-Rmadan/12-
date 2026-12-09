@@ -18,6 +18,10 @@ test('buildPrintIsolationCss targets A4 orientation, hides non-portal content, a
   assert.match(portraitCss, /body\[data-printing-target="true"\]\s*>\s*\*:not\(#print-portal-root\)/);
   assert.match(portraitCss, /#printable-delivery-receipt/);
   assert.match(portraitCss, /#printable-truck-manifest/);
+  assert.match(portraitCss, /\.manifest-two-page-container/);
+  assert.match(portraitCss, /\.manifest-a4-sheet:not\(:last-child\)/);
+  assert.match(portraitCss, /#printable-truck-manifest thead\s*\{\s*display:\s*table-header-group !important/);
+  assert.match(portraitCss, /#printable-truck-manifest table\s*\{[\s\S]*page-break-inside:\s*auto !important/);
   assert.doesNotMatch(portraitCss, /cdn\.tailwindcss\.com/);
 
   const landscapeCss = buildPrintIsolationCss('landscape');

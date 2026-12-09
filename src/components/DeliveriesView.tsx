@@ -22,6 +22,11 @@ import {
   getDeliveryClosureStatus,
   isDeliveredActiveOrder,
 } from '../utils/orderLifecycle';
+import {
+  formatMonthYearArabic,
+  getYearMonthsList,
+  normalizeIsoDate,
+} from '../utils/smartSearchEngine';
 
 interface DeliveriesViewProps {
   orders: JobOrderPopulated[];
@@ -48,6 +53,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
   const { confirmAction } = useFeedback();
 
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [subFilter, setSubFilter] = useState<DeliverySubFilter>('all');
   const [sortBy, setSortBy] = useState<'delivered_desc' | 'balance_desc' | 'order_number'>('delivered_desc');
   const [isBatchArchiving, setIsBatchArchiving] = useState(false);
@@ -91,6 +97,20 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
     };
   }, [deliveredEntries]);
 
+  const months2026 = useMemo(() => getYearMonthsList(2026, 'asc'), []);
+  const months2027 = useMemo(() => getYearMonthsList(2027, 'asc'), []);
+  const monthCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    deliveredEntries.forEach(({ order, closure }) => {
+      const iso = normalizeIsoDate(closure.deliveredDate || order.delivery_date);
+      if (iso.length >= 7) {
+        const mk = iso.slice(0, 7);
+        counts[mk] = (counts[mk] || 0) + 1;
+      }
+    });
+    return counts;
+  }, [deliveredEntries]);
+
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
 
@@ -99,6 +119,11 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
         if (subFilter === 'ready_to_archive' && !closure.isReadyToArchive) return false;
         if (subFilter === 'unpaid' && closure.isFinanciallySettled) return false;
         if (subFilter === 'missing_receipt' && closure.hasDeliveryReceipt) return false;
+
+        if (selectedMonth !== 'all') {
+          const iso = normalizeIsoDate(closure.deliveredDate || order.delivery_date);
+          if (!iso.startsWith(selectedMonth)) return false;
+        }
 
         if (q) {
           const matches =
@@ -122,7 +147,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
         }
         return (b.closure.deliveredDate || '').localeCompare(a.closure.deliveredDate || '');
       });
-  }, [deliveredEntries, subFilter, searchQuery, sortBy]);
+  }, [deliveredEntries, subFilter, selectedMonth, searchQuery, sortBy]);
 
   const handleSingleArchive = async (order: JobOrderPopulated) => {
     const closure = getDeliveryClosureStatus(order);
@@ -300,6 +325,29 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
             />
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
           </div>
+
+          <select
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            aria-label="تصفية التسليمات حسب الشهر"
+            className="text-xs font-bold bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2 text-slate-800 dark:text-slate-200 cursor-pointer"
+          >
+            <option value="all">جميع الشهور ({deliveredEntries.length})</option>
+            <optgroup label="شهور سنة 2026">
+              {months2026.map((mk) => (
+                <option key={mk} value={mk}>
+                  {formatMonthYearArabic(mk)} ({monthCounts[mk] || 0})
+                </option>
+              ))}
+            </optgroup>
+            <optgroup label="شهور سنة 2027">
+              {months2027.map((mk) => (
+                <option key={mk} value={mk}>
+                  {formatMonthYearArabic(mk)} ({monthCounts[mk] || 0})
+                </option>
+              ))}
+            </optgroup>
+          </select>
 
           <div className="flex items-center gap-1.5">
             <ArrowUpDown className="w-3.5 h-3.5 text-slate-400" />

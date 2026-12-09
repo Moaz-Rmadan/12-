@@ -20,11 +20,13 @@ import {
   ZoomOut,
   Maximize2,
   Activity,
+  Calculator,
+  Check,
+  FileCheck,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useFeedback } from '../contexts/FeedbackContext';
 import { canApproveDraft, hasPermission, isValidStatusTransition } from '../lib/permissions';
-import { Check, FileCheck } from 'lucide-react';
 
 interface WorkshopCardModalProps {
   order: JobOrderPopulated | null;
@@ -34,6 +36,7 @@ interface WorkshopCardModalProps {
   onEditOrder?: (order: JobOrderPopulated) => void;
   onUpdateArchiveStatus?: (id: string, isArchived: boolean) => void;
   onOpenDeliveryReceipt?: (order: JobOrderPopulated) => void;
+  onOpenCosting?: (order: JobOrderPopulated) => void;
 }
 
 export const WorkshopCardModal: React.FC<WorkshopCardModalProps> = ({
@@ -44,6 +47,7 @@ export const WorkshopCardModal: React.FC<WorkshopCardModalProps> = ({
   onEditOrder,
   onUpdateArchiveStatus,
   onOpenDeliveryReceipt,
+  onOpenCosting,
 }) => {
   const { userProfile } = useAuth();
   const { showToast, confirmAction } = useFeedback();
@@ -333,6 +337,19 @@ export const WorkshopCardModal: React.FC<WorkshopCardModalProps> = ({
                 >
                   <FileCheck className="w-3.5 h-3.5" />
                   <span>{order.delivery_receipt_number ? `عرض الإقرار (${order.delivery_receipt_number})` : 'إقرار استلام العميل'}</span>
+                </button>
+              )}
+
+              {onOpenCosting && hasPermission(userProfile, 'finance:read') && (
+                <button
+                  onClick={() => {
+                    onOpenCosting(order);
+                    onClose();
+                  }}
+                  className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[11px] font-black bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/40 transition-all cursor-pointer shrink-0 whitespace-nowrap active:scale-95"
+                >
+                  <Calculator className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>حساب التكلفة والربحية</span>
                 </button>
               )}
             </div>

@@ -1,3 +1,18 @@
+import {
+  CatalogCategoryId,
+  DEFAULT_FURNITURE_CATALOG,
+  FurnitureCatalogConfig,
+  mergeCatalogConfig,
+} from './furnitureCatalog';
+import {
+  CategoryCostTemplate,
+  DEFAULT_CATEGORY_COST_TEMPLATES,
+  DEFAULT_FACTORY_OVERHEAD_CONFIG,
+  FactoryMonthlyOverheadConfig,
+  mergeCategoryCostTemplates,
+  mergeFactoryOverheadConfig,
+} from './costingEngine';
+
 export interface FactorySettings {
   factoryName: string;
   factorySubtitle: string;
@@ -7,6 +22,9 @@ export interface FactorySettings {
   receiptNumberPrefix: string;
   enableUrgentAlerts: boolean;
   defaultTaxRate: number;
+  modelCatalog?: FurnitureCatalogConfig;
+  costTemplates?: Record<CatalogCategoryId, CategoryCostTemplate>;
+  monthlyOverhead?: FactoryMonthlyOverheadConfig;
 }
 
 export const DEFAULT_FACTORY_SETTINGS: FactorySettings = {
@@ -24,16 +42,58 @@ export const DEFAULT_FACTORY_SETTINGS: FactorySettings = {
   receiptNumberPrefix: 'DR-2026-',
   enableUrgentAlerts: true,
   defaultTaxRate: 0,
+  modelCatalog: DEFAULT_FURNITURE_CATALOG,
+  costTemplates: DEFAULT_CATEGORY_COST_TEMPLATES,
+  monthlyOverhead: DEFAULT_FACTORY_OVERHEAD_CONFIG,
 };
 
+export function mergeFactorySettings(
+  saved?: Partial<FactorySettings> | null
+): FactorySettings {
+  if (!saved) {
+    return {
+      ...DEFAULT_FACTORY_SETTINGS,
+      modelCatalog: mergeCatalogConfig(),
+      costTemplates: mergeCategoryCostTemplates(),
+      monthlyOverhead: mergeFactoryOverheadConfig(),
+    };
+  }
+  return {
+    ...DEFAULT_FACTORY_SETTINGS,
+    ...saved,
+    modelCatalog: mergeCatalogConfig(saved.modelCatalog),
+    costTemplates: mergeCategoryCostTemplates(saved.costTemplates),
+    monthlyOverhead: mergeFactoryOverheadConfig(saved.monthlyOverhead),
+  };
+}
+
 export function getStoredFactorySettings(): FactorySettings {
-  if (typeof window === 'undefined') return DEFAULT_FACTORY_SETTINGS;
+  if (typeof window === 'undefined') {
+    return {
+      ...DEFAULT_FACTORY_SETTINGS,
+      modelCatalog: mergeCatalogConfig(),
+      costTemplates: mergeCategoryCostTemplates(),
+      monthlyOverhead: mergeFactoryOverheadConfig(),
+    };
+  }
   try {
     const raw = localStorage.getItem('elnaggar_factory_settings');
-    if (!raw) return DEFAULT_FACTORY_SETTINGS;
-    return { ...DEFAULT_FACTORY_SETTINGS, ...JSON.parse(raw) };
+    if (!raw) {
+      return {
+        ...DEFAULT_FACTORY_SETTINGS,
+        modelCatalog: mergeCatalogConfig(),
+        costTemplates: mergeCategoryCostTemplates(),
+        monthlyOverhead: mergeFactoryOverheadConfig(),
+      };
+    }
+    return mergeFactorySettings(JSON.parse(raw));
   } catch {
-    return DEFAULT_FACTORY_SETTINGS;
+    return {
+      ...DEFAULT_FACTORY_SETTINGS,
+      modelCatalog: mergeCatalogConfig(),
+      costTemplates: mergeCategoryCostTemplates(),
+      monthlyOverhead: mergeFactoryOverheadConfig(),
+    };
   }
 }
 

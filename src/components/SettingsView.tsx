@@ -3,8 +3,14 @@ import {
   DEFAULT_FACTORY_SETTINGS,
   FactorySettings,
   getStoredFactorySettings,
+  mergeFactorySettings,
   saveStoredFactorySettings,
 } from '../utils/settingsStore';
+import {
+  CatalogCategoryId,
+  mergeCatalogConfig,
+} from '../utils/furnitureCatalog';
+import { FURNITURE_CATEGORIES } from '../utils/furnitureClassifier';
 import { UserProfile } from '../types/auth';
 import { useFeedback } from '../contexts/FeedbackContext';
 import {
@@ -18,6 +24,7 @@ import {
   Trash2,
   RotateCcw,
   Download,
+  Layers,
 } from 'lucide-react';
 
 interface SettingsViewProps {
@@ -36,9 +43,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const { confirmAction } = useFeedback();
   const [settings, setSettings] = useState<FactorySettings>(() =>
-    syncedSettings || getStoredFactorySettings()
+    mergeFactorySettings(syncedSettings || getStoredFactorySettings())
   );
   const [newBranchInput, setNewBranchInput] = useState<string>('');
+  const [activeCatalogCategory, setActiveCatalogCategory] =
+    useState<CatalogCategoryId>('master_bedroom');
+  const [newModelInput, setNewModelInput] = useState<string>('');
+  const [newSubCategoryInput, setNewSubCategoryInput] = useState<string>('');
   const [isSaving, setIsSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(
     null
@@ -46,21 +57,78 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   useEffect(() => {
     if (syncedSettings) {
-      setSettings(syncedSettings);
+      setSettings(mergeFactorySettings(syncedSettings));
     }
   }, [syncedSettings]);
+
+  const currentCatalog = mergeCatalogConfig(settings.modelCatalog);
+  const activeCatConfig = currentCatalog.categories[activeCatalogCategory];
+
+  const handleAddCatalogModel = () => {
+    const trimmed = newModelInput.trim();
+    if (!trimmed) return;
+    if (activeCatConfig.models.includes(trimmed)) return;
+    const nextCatalog = mergeCatalogConfig(settings.modelCatalog);
+    nextCatalog.categories[activeCatalogCategory] = {
+      ...nextCatalog.categories[activeCatalogCategory],
+      models: [...nextCatalog.categories[activeCatalogCategory].models, trimmed],
+    };
+    setSettings((prev) => ({ ...prev, modelCatalog: nextCatalog }));
+    setNewModelInput('');
+  };
+
+  const handleRemoveCatalogModel = (modelToRemove: string) => {
+    if (activeCatConfig.models.length <= 1) return;
+    const nextCatalog = mergeCatalogConfig(settings.modelCatalog);
+    nextCatalog.categories[activeCatalogCategory] = {
+      ...nextCatalog.categories[activeCatalogCategory],
+      models: nextCatalog.categories[activeCatalogCategory].models.filter(
+        (m) => m !== modelToRemove
+      ),
+    };
+    setSettings((prev) => ({ ...prev, modelCatalog: nextCatalog }));
+  };
+
+  const handleAddSubCategory = () => {
+    const trimmed = newSubCategoryInput.trim();
+    if (!trimmed) return;
+    if (activeCatConfig.subCategories.some((s) => s.name === trimmed)) return;
+    const nextCatalog = mergeCatalogConfig(settings.modelCatalog);
+    nextCatalog.categories[activeCatalogCategory] = {
+      ...nextCatalog.categories[activeCatalogCategory],
+      subCategories: [
+        ...nextCatalog.categories[activeCatalogCategory].subCategories,
+        { id: `custom_${Date.now()}`, name: trimmed },
+      ],
+    };
+    setSettings((prev) => ({ ...prev, modelCatalog: nextCatalog }));
+    setNewSubCategoryInput('');
+  };
+
+  const handleRemoveSubCategory = (subId: string) => {
+    if (activeCatConfig.subCategories.length <= 1) return;
+    const nextCatalog = mergeCatalogConfig(settings.modelCatalog);
+    nextCatalog.categories[activeCatalogCategory] = {
+      ...nextCatalog.categories[activeCatalogCategory],
+      subCategories: nextCatalog.categories[activeCatalogCategory].subCategories.filter(
+        (s) => s.id !== subId
+      ),
+    };
+    setSettings((prev) => ({ ...prev, modelCatalog: nextCatalog }));
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSaving(true);
     try {
-      saveStoredFactorySettings(settings);
+      const normalizedSettings = mergeFactorySettings(settings);
+      saveStoredFactorySettings(normalizedSettings);
       if (onSaveSettingsToCloud) {
-        await onSaveSettingsToCloud(settings);
+        await onSaveSettingsToCloud(normalizedSettings);
       }
       setFeedback({
         type: 'success',
-        message: 'تم حفظ إعدادات المصنع والتطبيق بنجاح وتحديث النظام.',
+        message: 'تم حفظ إعدادات المصنع وكتالوج التصنيفات بنجاح وتحديث النظام.',
       });
       setTimeout(() => setFeedback(null), 4000);
     } catch (err) {
@@ -303,6 +371,161 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 className="w-full px-4 py-3 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs sm:text-sm font-mono font-black text-slate-900 dark:text-slate-100 outline-none focus:border-amber-500"
                 required
               />
+            </div>
+          </div>
+        </div>
+
+        {/* Card 4: Furniture Taxonomy & Model Catalog Management */}
+        <div className="bg-white dark:bg-slate-900 p-6 sm:p-8 rounded-3xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-6">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-[#EBF3FA] dark:bg-slate-800 text-[#233B5D] dark:text-[#8CB4D9] flex items-center justify-center border border-[#4B83B8]/30">
+                <Layers className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  كتالوج التصنيفات والموديلات القياسية
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-bold">
+                  تخصيص الموديلات والتكوينات الفرعية لكل تصنيف لتظهر مباشرة عند تسجيل أوامر الشغل.
+                </p>
+              </div>
+            </div>
+            <span className="text-xs font-mono font-bold text-slate-500 dark:text-slate-400 tabular-nums">
+              {FURNITURE_CATEGORIES.length} تصنيفات · {activeCatConfig.models.length} موديل بالصنف المحدد
+            </span>
+          </div>
+
+          {/* 8 Category Selector Tabs */}
+          <div className="flex flex-wrap items-center gap-2">
+            {FURNITURE_CATEGORIES.map((cat) => {
+              const isSelected = activeCatalogCategory === cat.id;
+              const modelCount = currentCatalog.categories[cat.id].models.length;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setActiveCatalogCategory(cat.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shrink-0 border ${
+                    isSelected
+                      ? 'bg-[#16253B] text-white border-[#16253B] shadow-xs'
+                      : 'bg-slate-50 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <span>{cat.shortName}</span>
+                  <span className="mr-1.5 font-mono text-[11px] opacity-80 tabular-nums">
+                    ({modelCount})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 pt-2">
+            {/* Standard Models Management */}
+            <div className="space-y-4">
+              <h4 className="text-xs font-black text-slate-700 dark:text-slate-200">
+                الموديلات المعتمدة ({FURNITURE_CATEGORIES.find((c) => c.id === activeCatalogCategory)?.name})
+              </h4>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newModelInput}
+                  onChange={(e) => setNewModelInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddCatalogModel();
+                    }
+                  }}
+                  placeholder="أضف اسماً لموديل جديد (مثلاً: توسكانا)..."
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-amber-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddCatalogModel}
+                  className="px-4 py-2.5 rounded-xl bg-[#233B5D] hover:bg-[#1E3352] text-white text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة موديل</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {activeCatConfig.models.map((model) => (
+                  <div
+                    key={model}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700"
+                  >
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                      {model}
+                    </span>
+                    {activeCatConfig.models.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveCatalogModel(model)}
+                        aria-label={`حذف موديل ${model}`}
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Sub-Categories Management */}
+            <div className="space-y-4">
+              <h4 className="text-xs font-black text-slate-700 dark:text-slate-200">
+                التكوينات والمقاسات الفرعية للتصنيف
+              </h4>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newSubCategoryInput}
+                  onChange={(e) => setNewSubCategoryInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddSubCategory();
+                    }
+                  }}
+                  placeholder="أضف تكويناً فرعياً (مثلاً: دولاب دريسنج 3 متر)..."
+                  className="flex-1 px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-900 dark:text-slate-100 outline-none focus:border-amber-500"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddSubCategory}
+                  className="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 dark:bg-slate-700 dark:hover:bg-slate-600 text-white text-xs font-black transition-colors cursor-pointer flex items-center gap-1.5 shrink-0 whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة تكوين</span>
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {activeCatConfig.subCategories.map((sub) => (
+                  <div
+                    key={sub.id}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700"
+                  >
+                    <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                      {sub.name}
+                    </span>
+                    {activeCatConfig.subCategories.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveSubCategory(sub.id)}
+                        aria-label={`حذف تكوين ${sub.name}`}
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer shrink-0"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>

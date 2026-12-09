@@ -129,6 +129,8 @@ export const TAB_PERMISSION_MAP: Record<string, PermissionKey[]> = {
   'critical-report': ['order:read'],
   'top-models': ['dashboard:read'],
   'delivery-report': ['finance:read'],
+  'costing-studio': ['finance:read'],
+  'weekly-costing': ['finance:read'],
   'user-management': ['users:manage'],
   'settings': ['users:manage'],
   'audit-logs': ['audit:read'],
@@ -153,6 +155,10 @@ export const SALES_CREATE_ALLOWED_FIELDS = [
   'order_number',
   'customer_id',
   'room_model_code',
+  'category',
+  'sub_category',
+  'model_name',
+  'build_type',
   'contract_date',
   'delivery_date',
   'general_specs',
@@ -171,6 +177,10 @@ export const SALES_CREATE_FORBIDDEN_FIELDS = [
 
 export const SALES_UPDATE_ALLOWED_FIELDS = [
   'room_model_code',
+  'category',
+  'sub_category',
+  'model_name',
+  'build_type',
   'general_specs',
   'delivery_date',
 ] as const;

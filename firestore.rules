@@ -205,5 +205,62 @@ service cloud.firestore {
       allow read, create, update: if isActiveUser();
       allow delete: if isAdmin();
     }
+
+    // -------------------------------------------------------------------------
+    // Warehouse Items Inventory Collection
+    // -------------------------------------------------------------------------
+    match /warehouse_items/{itemId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['admin', 'accounting', 'operations'])
+        && request.resource.data.id == itemId
+        && request.resource.data.name is string
+        && request.resource.data.stockQty is number
+        && request.resource.data.stockQty >= 0
+        && request.resource.data.unitCost is number
+        && request.resource.data.unitCost >= 0;
+      allow delete: if hasAnyRole(['admin', 'accounting']);
+    }
+
+    // -------------------------------------------------------------------------
+    // Stage Material Transactions Collection
+    // -------------------------------------------------------------------------
+    match /stage_material_txns/{txnId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['admin', 'accounting', 'operations'])
+        && request.resource.data.id == txnId
+        && request.resource.data.type in ['issue', 'return', 'stage_waste', 'quick_stage_expense']
+        && request.resource.data.qty is number
+        && request.resource.data.qty > 0
+        && request.resource.data.totalCost is number
+        && request.resource.data.totalCost >= 0;
+      allow delete: if hasAnyRole(['admin', 'accounting']);
+    }
+
+    // -------------------------------------------------------------------------
+    // Staff Roster Collection (Daily / Piece-Rate / Both / Monthly Fixed)
+    // -------------------------------------------------------------------------
+    match /staff_roster/{staffId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['admin', 'accounting'])
+        && request.resource.data.id == staffId
+        && request.resource.data.name is string
+        && request.resource.data.payModel in ['daily', 'piece_rate', 'both', 'monthly_fixed']
+        && request.resource.data.isActive is bool;
+      allow delete: if hasAnyRole(['admin', 'accounting']);
+    }
+
+    // -------------------------------------------------------------------------
+    // Weekly Cost Closures Collection
+    // -------------------------------------------------------------------------
+    match /weekly_cost_closures/{weekId} {
+      allow read: if isActiveUser();
+      allow create, update: if hasAnyRole(['admin', 'accounting'])
+        && request.resource.data.id == weekId
+        && request.resource.data.weekStart is string
+        && request.resource.data.weekEnd is string
+        && request.resource.data.payrollEntries is list
+        && request.resource.data.overheads is map;
+      allow delete: if isAdmin();
+    }
   }
 }

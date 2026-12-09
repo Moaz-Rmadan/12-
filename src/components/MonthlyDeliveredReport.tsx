@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { JobOrderPopulated } from '../types';
 import { printElementById } from '../utils/printHelper';
+import { ARABIC_MONTH_NAMES, normalizeIsoDate } from '../utils/smartSearchEngine';
 import {
   Printer,
   Calendar,
@@ -26,39 +27,20 @@ export const MonthlyDeliveredReport: React.FC<MonthlyDeliveredReportProps> = ({ 
   const [statusFilter, setStatusFilter] = useState<string>('all'); // 'all' | 'تم التنفيذ' | 'تسليم'
 
   // Month names for Arabic UI
-  const arabicMonths = [
-    { id: 1, name: 'يناير' },
-    { id: 2, name: 'فبراير' },
-    { id: 3, name: 'مارس' },
-    { id: 4, name: 'أبريل' },
-    { id: 5, name: 'مايو' },
-    { id: 6, name: 'يونيو' },
-    { id: 7, name: 'يوليو' },
-    { id: 8, name: 'أغسطس' },
-    { id: 9, name: 'سبتمبر' },
-    { id: 10, name: 'أكتوبر' },
-    { id: 11, name: 'نوفمبر' },
-    { id: 12, name: 'ديسمبر' },
-  ];
+  const arabicMonths = Object.entries(ARABIC_MONTH_NAMES)
+    .sort(([a], [b]) => Number(a) - Number(b))
+    .map(([key, name]) => ({ id: Number(key), name }));
 
   const reportData = useMemo(() => {
+    const targetPrefix = `${year}-${String(month).padStart(2, '0')}`;
     const filtered = orders.filter((order) => {
       // Must be delivered statuses ('تم التنفيذ' or 'تسليم')
       if (!['تم التنفيذ', 'تسليم'].includes(order.status) || !order.delivery_date) return false;
 
       if (statusFilter !== 'all' && order.status !== statusFilter) return false;
 
-      // Parse delivery date
-      let d = new Date(order.delivery_date);
-      if (isNaN(d.getTime())) {
-        const parts = order.delivery_date.split('/');
-        if (parts.length === 3) {
-          d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
-        }
-      }
-
-      const matchesMonthYear = d.getMonth() + 1 === month && d.getFullYear() === year;
-      if (!matchesMonthYear) return false;
+      const isoDelivery = normalizeIsoDate(order.delivery_date);
+      if (!isoDelivery.startsWith(targetPrefix)) return false;
 
       // Search term filter
       if (searchTerm.trim()) {

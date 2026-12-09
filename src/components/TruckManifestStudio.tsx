@@ -1,7 +1,13 @@
 import React, { useState, useMemo, useEffect } from 'react';
+import { flushSync } from 'react-dom';
 import { Customer, JobOrderPopulated, TruckManifest, TruckManifestItem } from '../types';
 import { initialTruckManifests } from '../data/truckManifestData';
 import { printElementById } from '../utils/printHelper';
+import {
+  buildManifestPageSlices,
+  ManifestPageSlice,
+  ManifestPrintPageMode,
+} from '../utils/manifestPagination';
 import { useFeedback } from '../contexts/FeedbackContext';
 import {
   Truck,
@@ -405,9 +411,24 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
     setDeleteConfirmOpen(false);
   };
 
-  // Print Handlers with Single-Page A4 Guarantee
-  const handlePrintManifest = (orientation: 'portrait' | 'landscape' = 'portrait') => {
-    printElementById('printable-truck-manifest', orientation);
+  // Print Handlers (1-page compact OR 2-page large legible A4)
+  const [printPageMode, setPrintPageMode] = useState<ManifestPrintPageMode>('1page');
+
+  const handlePrintManifest = (
+    orientation: 'portrait' | 'landscape' = 'portrait',
+    overrideMode?: ManifestPrintPageMode
+  ) => {
+    if (overrideMode && overrideMode !== printPageMode) {
+      flushSync(() => {
+        setPrintPageMode(overrideMode);
+      });
+    }
+    const modeUsed = overrideMode || printPageMode;
+    printElementById('printable-truck-manifest', orientation, {
+      title: `حمولة العربية (${truckNumber || 'بدون رقم'}) - ${tripDate} - ${
+        modeUsed === '2pages' ? 'صفحتين بخط كبير' : 'صفحة واحدة'
+      }`,
+    });
   };
 
   // Copy manifest text summary to clipboard (e.g. for WhatsApp to driver / factory manager)
@@ -529,9 +550,48 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
 
   const activeDensity = densityOverride === 'auto' ? autoDetectedDensity : densityOverride;
 
-  // Screen and print layout density mapping
-  const manifestDensity = useMemo(() => {
-    switch (activeDensity) {
+  // Build 1-page or 2-page customer-preserving slices
+  const manifestPageSlices = useMemo(
+    () => buildManifestPageSlices(groupedCustomerRows, printPageMode),
+    [groupedCustomerRows, printPageMode]
+  );
+
+  // In 2-page mode, compute an extra-legible large density per sheet based on half-load size & text length
+  const effectiveTwoPageDensity = useMemo<'spacious' | 'comfortable' | 'balanced'>(() => {
+    if (densityOverride === 'spacious' || densityOverride === 'comfortable' || densityOverride === 'balanced') {
+      return densityOverride;
+    }
+    const maxItemsOnSheet = Math.max(
+      1,
+      ...manifestPageSlices.map((s) => s.itemsCount)
+    );
+    const maxCharsOnSheet = Math.max(
+      0,
+      ...manifestPageSlices.map((s) =>
+        s.groups.reduce(
+          (gAcc, g) =>
+            gAcc +
+            g.itemsList.reduce(
+              (iAcc, it) =>
+                iAcc +
+                (it.customerName?.length || 0) +
+                (it.itemName?.length || 0) +
+                (it.specsDetails?.length || 0) +
+                (it.notes?.length || 0),
+              0
+            ),
+          0
+        )
+      )
+    );
+    if (maxItemsOnSheet <= 7 && maxCharsOnSheet < 650) return 'spacious';
+    if (maxItemsOnSheet <= 12 && maxCharsOnSheet < 1150) return 'comfortable';
+    return 'balanced';
+  }, [densityOverride, manifestPageSlices]);
+
+  // Helper returning Tailwind typography tokens for a given density level
+  const getDensityTokens = (density: 'spacious' | 'comfortable' | 'balanced' | 'compact' | 'micro') => {
+    switch (density) {
       case 'spacious':
         return {
           containerPadding: 'p-6 sm:p-8',
@@ -609,7 +669,13 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
           minRowHeight: 'min-h-[22px]',
         };
     }
-  }, [activeDensity]);
+  };
+
+  // Screen and print layout density mapping
+  const manifestDensity = useMemo(
+    () => getDensityTokens(printPageMode === '2pages' ? effectiveTwoPageDensity : activeDensity),
+    [printPageMode, effectiveTwoPageDensity, activeDensity]
+  );
 
   return (
     <div className="space-y-6 sm:space-y-8">
@@ -677,12 +743,21 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
             </button>
 
             <button
-              onClick={() => handlePrintManifest('portrait')}
+              onClick={() => handlePrintManifest('portrait', '1page')}
               className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black text-white bg-amber-700 hover:bg-amber-600 active:scale-95 shadow-md transition-all cursor-pointer"
               title="طباعة بيان الحمولة كاملاً في صفحة A4 واحدة"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>طباعة (A4)</span>
+              <span>طباعة (صفحة 1)</span>
+            </button>
+
+            <button
+              onClick={() => handlePrintManifest('portrait', '2pages')}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black text-slate-950 bg-[#fff200] hover:bg-yellow-300 active:scale-95 shadow-md transition-all cursor-pointer border border-amber-500"
+              title="طباعة بيان الحمولة على صفحتين A4 بخط كبير وواضح مع توضيح (صفحة 1 من 2) و(صفحة 2 من 2)"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>طباعة صفحتين (خط كبير)</span>
             </button>
           </div>
         </div>
@@ -1535,32 +1610,38 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
         </div>
       </div>
 
-      {/* PRINTABLE HIGH-FIDELITY TRUCK MANIFEST SHEET - ADAPTIVE FULL-PAGE FIT */}
+      {/* PRINTABLE HIGH-FIDELITY TRUCK MANIFEST SHEET - 1-PAGE OR 2-PAGE LARGE A4 */}
       <div className="space-y-3">
-        {/* Helper info bar & adaptive density switcher above preview */}
+        {/* Helper info bar & page mode + density switcher above preview */}
         <div className="no-print bg-gradient-to-r from-emerald-50 via-teal-50 to-amber-50 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 border border-emerald-300 dark:border-emerald-800/60 rounded-2xl p-3.5 shadow-sm space-y-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
             <div className="flex items-center gap-2.5">
               <span className="w-3 h-3 rounded-full bg-emerald-500 shrink-0 shadow-xs" />
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="font-black text-emerald-950 dark:text-emerald-200 text-sm">
-                    الملاءمة التلقائية لصفحة الطباعة (ملء الصفحة بذكاء):
+                    وضع الطباعة والمعاينة (صفحة واحدة أو صفحتين بخط كبير):
                   </span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-black bg-emerald-200/80 dark:bg-emerald-900/60 text-emerald-950 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
-                    {activeDensity === 'spacious' && '🔍 ملء مكبر (بيانات قليلة - خط كبير وواضح)'}
-                    {activeDensity === 'comfortable' && '📄 مريح متوازن (خط متوسط متناسق)'}
-                    {activeDensity === 'balanced' && '⚖️ قياسي مطابق للمصنع'}
-                    {activeDensity === 'compact' && '📐 مضغوط ذكي (بيانات كثيرة في صفحة واحدة)'}
-                    {activeDensity === 'micro' && '⚡ كثافة قصوى (أوردرات ضخمة جداً)'}
+                  <span className="px-2 py-0.5 rounded-md text-[11px] font-black bg-emerald-200/80 dark:bg-emerald-900/60 text-emerald-950 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
+                    {printPageMode === '2pages' && manifestPageSlices.length === 2
+                      ? '📑 وضع الصفحتين — خط كبير واضح (صفحة 1 من 2 + صفحة 2 من 2)'
+                      : activeDensity === 'spacious'
+                      ? '🔍 صفحة واحدة — ملء مكبر (خط كبير وواضح)'
+                      : activeDensity === 'comfortable'
+                      ? '📄 صفحة واحدة — مريح متوازن'
+                      : activeDensity === 'balanced'
+                      ? '⚖️ صفحة واحدة — قياسي مطابق للمصنع'
+                      : activeDensity === 'compact'
+                      ? '📐 صفحة واحدة — مضغوط ذكي'
+                      : '⚡ صفحة واحدة — كثافة قصوى'}
                   </span>
                 </div>
                 <p className="font-semibold text-slate-600 dark:text-slate-300 mt-0.5">
-                  {activeDensity === 'spacious'
-                    ? 'نظراً لقلة الأصناف والكتابة، تم تكبير الخطوط والصفوف آلياً لتشغل ورقة A4 كاملة دون فراغات بيضاء بالأسفل.'
-                    : activeDensity === 'compact' || activeDensity === 'micro'
-                    ? 'نظراً لكثرة الأصناف والكتابة، تم تصغير الخطوط والهوامش بنسب دقيقة لتتسع بالكامل في صفحة واحدة دون ترحيل.'
-                    : 'حجم الخطوط والهوامش متوازن ومضبوط تماماً لملء ورقة A4 واحدة.'}{' '}
+                  {printPageMode === '2pages' && manifestPageSlices.length === 2
+                    ? 'تم توزيع العملاء والأصناف بذكاء على ورقتي A4 منفصلتين بخط كبير وواضح، مع تكرار ترويسة السيارة والسائق وعناوين الأعمدة وأرقام الصفحات (1 من 2 / 2 من 2) وإجمالي موحد في النهاية.'
+                    : items.length >= 9
+                    ? 'تنبيه خبير: الحمولة تحتوي على أصناف كثيرة؛ يُنصح بالتبديل إلى «صفحتين بخط كبير» لقراءة أوضح للسائق وأمين المخزن.'
+                    : 'حجم الخطوط والهوامش مضبوط تلقائياً لملء ورقة A4 واحدة بدون فراغات زائدة.'}{' '}
                   <span className="text-amber-800 dark:text-amber-400 font-mono font-bold">
                     ({items.length} صنف | {groupedCustomerRows.length} عملاء | {totalTextChars} حرف)
                   </span>
@@ -1568,15 +1649,19 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => handlePrintManifest('portrait')}
                 className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black text-amber-950 bg-amber-400 hover:bg-amber-300 shadow-md transition-all cursor-pointer"
-                title="طباعة بيان الحمولة المتأقلم في صفحة A4 واحدة"
+                title="طباعة البيان بالوضع المختار حالياً"
               >
                 <Printer className="w-4 h-4" />
-                <span>طباعة البيان (A4)</span>
+                <span>
+                  {printPageMode === '2pages' && manifestPageSlices.length === 2
+                    ? 'طباعة الصفحتين (A4)'
+                    : 'طباعة البيان (A4)'}
+                </span>
               </button>
 
               <button
@@ -1590,302 +1675,618 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
             </div>
           </div>
 
-          {/* Density Mode Selector Pills */}
-          <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-emerald-200/60 dark:border-slate-700/60 text-xs">
-            <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
-              التحكم اليدوي بحجم الخط وملء الصفحة:
+          {/* Page Count Selector Row (1 Page vs 2 Pages Large Font) */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-emerald-200/60 dark:border-slate-700/60 text-xs">
+            <span className="text-[11px] font-black text-slate-700 dark:text-slate-300 shrink-0">
+              عدد ورقات الطباعة:
             </span>
 
             <button
               type="button"
-              onClick={() => setDensityOverride('auto')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-black transition-all cursor-pointer ${
-                densityOverride === 'auto'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-emerald-50'
+              onClick={() => setPrintPageMode('1page')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                printPageMode === '1page'
+                  ? 'bg-[#16253B] text-white shadow-xs'
+                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100'
               }`}
             >
-              🤖 تأقلم تلقائي ذكي {densityOverride === 'auto' && `(${activeDensity})`}
+              📄 ورقة واحدة (A4 مضغوط)
             </button>
 
             <button
               type="button"
-              onClick={() => setDensityOverride('spacious')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                densityOverride === 'spacious'
-                  ? 'bg-amber-600 text-white font-black shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
+              onClick={() => setPrintPageMode('2pages')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 ${
+                printPageMode === '2pages'
+                  ? 'bg-amber-600 text-white shadow-xs ring-2 ring-amber-300'
+                  : 'bg-white dark:bg-slate-800 text-amber-900 dark:text-amber-300 border border-amber-400 dark:border-amber-700 hover:bg-amber-50'
               }`}
             >
-              🔍 تكبير وملء الصفحة (كتابة قليلة)
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDensityOverride('comfortable')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                densityOverride === 'comfortable'
-                  ? 'bg-amber-600 text-white font-black shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
-              }`}
-            >
-              📄 خط مريح متسع
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDensityOverride('balanced')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                densityOverride === 'balanced'
-                  ? 'bg-amber-600 text-white font-black shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
-              }`}
-            >
-              ⚖️ عادي قياسي
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDensityOverride('compact')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                densityOverride === 'compact'
-                  ? 'bg-amber-600 text-white font-black shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
-              }`}
-            >
-              📐 مضغوط (كتابة كثيرة)
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setDensityOverride('micro')}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                densityOverride === 'micro'
-                  ? 'bg-amber-600 text-white font-black shadow-xs'
-                  : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
-              }`}
-            >
-              ⚡ أقصى كثافة
+              <span>📑 صفحتين بخط كبير وواضح (1 من 2 / 2 من 2)</span>
+              {items.length >= 9 && printPageMode !== '2pages' && (
+                <span className="px-1.5 py-0.5 rounded text-[10px] bg-amber-200 text-amber-950 font-black">
+                  موصى به
+                </span>
+              )}
             </button>
           </div>
+
+          {/* Density Mode Selector */}
+          {printPageMode === '1page' && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-emerald-200/60 dark:border-slate-700/60 text-xs">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400 shrink-0">
+                التحكم اليدوي بحجم الخط وملء الصفحة:
+              </span>
+
+              <button
+                type="button"
+                onClick={() => setDensityOverride('auto')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-black transition-all cursor-pointer ${
+                  densityOverride === 'auto'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-emerald-50'
+                }`}
+              >
+                🤖 تأقلم تلقائي ذكي {densityOverride === 'auto' && `(${activeDensity})`}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDensityOverride('spacious')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  densityOverride === 'spacious'
+                    ? 'bg-amber-600 text-white font-black shadow-xs'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
+                }`}
+              >
+                🔍 تكبير وملء الصفحة (كتابة قليلة)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDensityOverride('comfortable')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  densityOverride === 'comfortable'
+                    ? 'bg-amber-600 text-white font-black shadow-xs'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
+                }`}
+              >
+                📄 خط مريح متسع
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDensityOverride('balanced')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  densityOverride === 'balanced'
+                    ? 'bg-amber-600 text-white font-black shadow-xs'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
+                }`}
+              >
+                ⚖️ عادي قياسي
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDensityOverride('compact')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  densityOverride === 'compact'
+                    ? 'bg-amber-600 text-white font-black shadow-xs'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
+                }`}
+              >
+                📐 مضغوط (كتابة كثيرة)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setDensityOverride('micro')}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  densityOverride === 'micro'
+                    ? 'bg-amber-600 text-white font-black shadow-xs'
+                    : 'bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-amber-50'
+                }`}
+              >
+                ⚡ أقصى كثافة
+              </button>
+            </div>
+          )}
         </div>
 
-        <div className="flex justify-center p-2 sm:p-4 bg-slate-100 dark:bg-slate-950 overflow-x-auto">
-          <div
-            id="printable-truck-manifest"
-            className={`bg-white text-black density-${activeDensity} ${manifestDensity.containerPadding} rounded-none border-2 sm:border-3 border-slate-950 shadow-2xl max-w-[210mm] w-full font-serif text-slate-950 relative flex flex-col justify-between my-auto`}
-            style={{
-              color: '#000000',
-              backgroundColor: '#ffffff',
-              boxSizing: 'border-box',
-              pageBreakInside: 'avoid',
-              pageBreakAfter: 'avoid',
-              pageBreakBefore: 'avoid',
-              breakInside: 'avoid',
-              width: '100%',
-              maxWidth: '210mm',
-              minHeight: '272mm',
-            }}
-          >
-            {/* DOCUMENT BODY */}
-            <div className={`manifest-content-wrapper flex-1 flex flex-col ${manifestDensity.spacingY}`}>
-              {/* 1. MANIFEST BRAND HEADER TABLE GRID (MATCHING ORIGINAL IMAGE) */}
-              <div className="manifest-header-block border-2 border-slate-950 rounded-none overflow-hidden shrink-0">
+        {/* PRINTABLE CONTAINER */}
+        <div className="flex justify-center p-2 sm:p-4 bg-slate-100 dark:bg-slate-950 overflow-x-auto print:block print:p-0 print:bg-white print:overflow-visible">
+          {(() => {
+            const isTwoPageLayout = manifestPageSlices.length === 2;
+
+            const renderSheet = (slice: ManifestPageSlice, index: number) => {
+              const isMulti = slice.totalPages === 2;
+              const sheetTitleBadge = isMulti
+                ? slice.pageNumber === 1
+                  ? 'بيان حمولة العربية (شيت التحميل) — صفحة ( 1 من 2 )'
+                  : 'استكمال بيان حمولة العربية (تابع شيت التحميل) — صفحة ( 2 من 2 )'
+                : null;
+              const yellowCellLabel = isMulti
+                ? slice.pageNumber === 1
+                  ? 'حمولة العربية (1 / 2)'
+                  : 'تابع حمولة العربية (2 / 2)'
+                : 'حمولة العربية';
+
+              return (
+                <React.Fragment key={`manifest-sheet-${slice.pageNumber}`}>
+                  {index > 0 && (
+                    <div className="no-print flex items-center justify-center gap-3 my-4">
+                      <div className="h-px flex-1 bg-amber-400/70" />
+                      <span className="px-4 py-1 rounded-lg bg-[#16253B] text-[#fff200] text-xs font-black shadow-sm">
+                        ✂️ فاصل الصفحة — بداية الورقة الثانية (صفحة 2 من 2 من نفس الحمولة)
+                      </span>
+                      <div className="h-px flex-1 bg-amber-400/70" />
+                    </div>
+                  )}
+
+                  <div
+                    className={`manifest-a4-sheet ${
+                      isMulti ? 'manifest-large-font' : ''
+                    } bg-white text-black density-${
+                      isMulti ? effectiveTwoPageDensity : activeDensity
+                    } ${manifestDensity.containerPadding} rounded-none border-2 sm:border-3 border-slate-950 shadow-2xl max-w-[210mm] w-full font-serif text-slate-950 relative flex flex-col justify-between mx-auto md:min-h-[272mm] print:min-h-0 print:block print:shadow-none`}
+                    style={{
+                      color: '#000000',
+                      backgroundColor: '#ffffff',
+                      boxSizing: 'border-box',
+                    }}
+                  >
+                    {/* DOCUMENT BODY */}
+                    <div className={`manifest-content-wrapper flex-1 flex flex-col print:block ${manifestDensity.spacingY}`}>
+                      {/* HIGH-CONTRAST 2-PAGE CONTINUITY BANNER */}
+                      {isMulti && sheetTitleBadge && (
+                        <div className="manifest-page-badge bg-[#16253B] text-[#fff200] border-2 border-slate-950 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-black shrink-0 mb-2">
+                          <span>{sheetTitleBadge}</span>
+                          <span className="text-white font-bold">
+                            سيارة رقم: <span className="font-mono text-[#fff200]">{truckNumber || '-'}</span> | السواق:{' '}
+                            <span className="text-[#fff200]">{driverName || '-'}</span> | {tripDate}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* 1. MANIFEST BRAND HEADER TABLE GRID */}
+                      <div className="manifest-header-block border-2 border-slate-950 rounded-none overflow-hidden print:overflow-visible shrink-0 mb-2">
+                        <div
+                          className={`grid grid-cols-12 text-center font-bold border-b-2 border-slate-950 bg-white ${manifestDensity.headerText}`}
+                        >
+                          <div
+                            className={`col-span-3 ${manifestDensity.headerPad} border-l-2 border-slate-950 flex items-center justify-center font-black ${manifestDensity.brandLogoText} font-serif`}
+                          >
+                            A
+                          </div>
+                          <div
+                            className={`col-span-6 ${manifestDensity.headerPad} border-l-2 border-slate-950 flex items-center justify-center font-extrabold ${manifestDensity.brandTitleText} font-serif`}
+                          >
+                            Alnajar
+                          </div>
+                          <div
+                            className={`col-span-3 ${manifestDensity.headerPad} flex items-center justify-center font-black ${manifestDensity.brandTitleText} font-serif text-amber-900`}
+                          >
+                            النجار فيرنتشر
+                          </div>
+                        </div>
+
+                        {/* Trip Header Metadata Grid */}
+                        <div className={`grid grid-cols-12 text-center font-bold bg-white ${manifestDensity.metaRowText}`}>
+                          <div
+                            className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex justify-between items-center px-2`}
+                          >
+                            <span className="font-extrabold">التاريخ /</span>
+                            <span className="font-mono font-black dir-ltr">{tripDate}</span>
+                          </div>
+
+                          <div
+                            className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex items-center justify-center font-black bg-[#fff200] text-black`}
+                          >
+                            {yellowCellLabel}
+                          </div>
+
+                          <div
+                            className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex items-center justify-center font-black`}
+                          >
+                            {tripDay}
+                          </div>
+
+                          <div className={`col-span-3 ${manifestDensity.headerPad} flex justify-between items-center px-2`}>
+                            <span className="font-extrabold">اليوم :</span>
+                            <span className="font-bold">{tripDay}</span>
+                          </div>
+                        </div>
+
+                        <div
+                          className={`grid grid-cols-12 text-center font-bold border-t-2 border-slate-950 bg-white ${manifestDensity.metaRowText}`}
+                        >
+                          <div
+                            className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex justify-between items-center px-2`}
+                          >
+                            <span className="font-extrabold">اسم السواق :</span>
+                            <span className="font-black text-blue-950">{driverName}</span>
+                          </div>
+
+                          <div
+                            className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex items-center justify-center font-black font-mono`}
+                          >
+                            {truckNumber}
+                          </div>
+
+                          <div className={`col-span-6 ${manifestDensity.headerPad} flex justify-between items-center px-3`}>
+                            <span className="font-extrabold">رقم العربية :</span>
+                            <span className="font-mono font-black">{truckNumber}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* 2. CARGO MANIFEST TABLE */}
+                      <div className="manifest-table-wrapper flex-1 flex flex-col print:block border-2 border-slate-950 rounded-none overflow-hidden print:overflow-visible">
+                        <table className="w-full text-center border-collapse flex-1 h-full print:h-auto print:flex-none">
+                          <thead>
+                            <tr className="bg-[#fff200] text-black font-black border-b-2 border-slate-950">
+                              <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-2/12`}>اسم العميل</th>
+                              <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-[5%]`}>م</th>
+                              <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-3/12`}>الاسم</th>
+                              <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-3/12`}>البيان</th>
+                              <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-2/12`}>ملاحظات</th>
+                              <th className={`${manifestDensity.tableTh} w-2/12`}>اسم السيلز</th>
+                            </tr>
+                          </thead>
+
+                          <tbody className="divide-y-2 divide-slate-950 font-bold h-full print:h-auto">
+                            {slice.groups.map((group, groupIdx) => {
+                              const isExhibition = group.customerName.trim() === 'المعرض';
+
+                              return (
+                                <React.Fragment key={`sheet-${slice.pageNumber}-group-${groupIdx}-${group.customerName}`}>
+                                  {group.itemsList.map((item, itemIdx) => {
+                                    const isFirstRowOfGroup = itemIdx === 0;
+
+                                    return (
+                                      <tr
+                                        key={`manifest-item-p${slice.pageNumber}-${item.id}-${itemIdx}`}
+                                        className={`border-b border-slate-950 ${manifestDensity.minRowHeight} ${
+                                          isExhibition ? 'bg-amber-100/90 font-extrabold' : 'bg-white hover:bg-slate-50'
+                                        }`}
+                                        style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
+                                      >
+                                        {isFirstRowOfGroup && (
+                                          <td
+                                            rowSpan={group.itemsList.length}
+                                            className={`${manifestDensity.tableTd} ${manifestDensity.custName} border-l-2 border-slate-950 align-middle ${
+                                              isExhibition ? 'bg-[#fff200] text-black font-black' : 'bg-[#ffffcc]'
+                                            }`}
+                                          >
+                                            <div>{group.customerName}</div>
+                                            {group.isContinuationChunk && (
+                                              <div className="text-[11px] font-black text-amber-900 mt-1 border-t border-amber-700/40 pt-0.5">
+                                                (تابع من صفحة 1)
+                                              </div>
+                                            )}
+                                          </td>
+                                        )}
+
+                                        <td
+                                          className={`${manifestDensity.tableTd} border-l-2 border-slate-950 font-mono font-bold align-middle`}
+                                        >
+                                          {item.qty}
+                                        </td>
+
+                                        <td
+                                          className={`${manifestDensity.tableTd} border-l-2 border-slate-950 text-right pr-2 font-extrabold align-middle text-blue-950`}
+                                        >
+                                          {item.itemType === 'showroom' || item.notes.includes('عروض') ? (
+                                            <span className="inline-block bg-amber-200 text-amber-950 px-1 py-0.2 rounded text-[10px] font-black me-1 border border-amber-400">
+                                              🏢 عروض المعرض
+                                            </span>
+                                          ) : item.itemType === 'accessories' || item.notes.includes('نواقص') ? (
+                                            <span className="inline-block bg-purple-200 text-purple-950 px-1 py-0.2 rounded text-[10px] font-black me-1 border border-purple-400">
+                                              🧩 نواقص وتكميلي
+                                            </span>
+                                          ) : item.itemType === 'return' || item.notes.includes('مرتجع') ? (
+                                            <span className="inline-block bg-rose-200 text-rose-950 px-1 py-0.2 rounded text-[10px] font-black me-1 border border-rose-400">
+                                              🔁 مرتجع
+                                            </span>
+                                          ) : null}
+                                          {item.itemName}
+                                        </td>
+
+                                        <td
+                                          className={`${manifestDensity.tableTd} border-l-2 border-slate-950 text-right pr-2 font-semibold leading-snug align-middle`}
+                                        >
+                                          {item.specsDetails || '-'}
+                                        </td>
+
+                                        <td
+                                          className={`${manifestDensity.tableTd} border-l-2 border-slate-950 text-center font-bold align-middle ${
+                                            item.itemType === 'return' || item.notes.includes('مرتجع')
+                                              ? 'bg-rose-100 text-rose-950 font-black'
+                                              : ''
+                                          }`}
+                                        >
+                                          {item.notes}
+                                        </td>
+
+                                        {isFirstRowOfGroup && (
+                                          <td
+                                            rowSpan={group.itemsList.length}
+                                            className={`${manifestDensity.tableTd} font-bold align-middle bg-amber-50/50`}
+                                          >
+                                            {group.salesperson}
+                                          </td>
+                                        )}
+                                      </tr>
+                                    );
+                                  })}
+                                </React.Fragment>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* CONTINUATION / GRAND TOTAL BAR + SIGN-OFF FOOTER */}
+                    <div
+                      className={`manifest-footer border-t-2 border-slate-950 mt-auto flex flex-col gap-2 font-bold text-slate-900 ${manifestDensity.footerPad}`}
+                      style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
+                    >
+                      {isMulti && slice.pageNumber === 1 && (
+                        <div className="bg-[#fff200] text-black border border-slate-950 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-black">
+                          <span>
+                            ◀ يُستكمل باقي حمولة السيارة ({truckNumber}) في الصفحة التالية (صفحة 2 من 2)
+                          </span>
+                          <span>
+                            محتوى صفحة 1: {slice.itemsCount} صنف ({slice.piecesCount} قطعة) — {slice.customersCount} جهة
+                          </span>
+                        </div>
+                      )}
+
+                      {isMulti && slice.pageNumber === 2 && (
+                        <div className="bg-[#fff200] text-black border border-slate-950 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm font-black">
+                          <span>
+                            ✅ إجمالي حمولة العربية الكلي (صفحة 1 + صفحة 2): {manifestStats.totalQty} قطعة ({items.length} صنف لـ {groupedCustomerRows.length} جهات تسليم)
+                          </span>
+                          <span>
+                            محتوى صفحة 2: {slice.itemsCount} صنف ({slice.piecesCount} قطعة)
+                          </span>
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-between gap-4">
+                        <div>
+                          توقيع أمين المخزن / المصنع : ...................................
+                        </div>
+                        <div>
+                          {isMulti && slice.pageNumber === 1
+                            ? 'اعتماد ومراجعة صفحة (1 / 2) : ........................'
+                            : isMulti && slice.pageNumber === 2
+                            ? `توقيع السواق بالاستلام الكامل (صفحة 1 و 2) : `
+                            : 'توقيع السواق الاستلام : '}
+                          {(!isMulti || slice.pageNumber === 2) && (
+                            <span className="font-extrabold text-slate-950">{driverName}</span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </React.Fragment>
+              );
+            };
+
+            if (!isTwoPageLayout) {
+              const singleSlice = manifestPageSlices[0];
+              const isExhibitionSingle = false;
+              void isExhibitionSingle;
+              return (
                 <div
-                  className={`grid grid-cols-12 text-center font-bold border-b-2 border-slate-950 bg-white ${manifestDensity.headerText}`}
+                  id="printable-truck-manifest"
+                  className={`bg-white text-black density-${activeDensity} ${manifestDensity.containerPadding} rounded-none border-2 sm:border-3 border-slate-950 shadow-2xl max-w-[210mm] w-full font-serif text-slate-950 relative flex flex-col justify-between my-auto md:min-h-[272mm] print:min-h-0 print:block print:shadow-none`}
+                  style={{
+                    color: '#000000',
+                    backgroundColor: '#ffffff',
+                    boxSizing: 'border-box',
+                  }}
                 >
-                  <div
-                    className={`col-span-3 ${manifestDensity.headerPad} border-l-2 border-slate-950 flex items-center justify-center font-black ${manifestDensity.brandLogoText} font-serif`}
-                  >
-                    A
-                  </div>
-                  <div
-                    className={`col-span-6 ${manifestDensity.headerPad} border-l-2 border-slate-950 flex items-center justify-center font-extrabold ${manifestDensity.brandTitleText} font-serif`}
-                  >
-                    Alnajar
-                  </div>
-                  <div
-                    className={`col-span-3 ${manifestDensity.headerPad} flex items-center justify-center font-black ${manifestDensity.brandTitleText} font-serif text-amber-900`}
-                  >
-                    النجار فيرنتشر
-                  </div>
-                </div>
+                  {/* DOCUMENT BODY */}
+                  <div className={`manifest-content-wrapper flex-1 flex flex-col print:block ${manifestDensity.spacingY}`}>
+                    {/* 1. MANIFEST BRAND HEADER TABLE GRID */}
+                    <div className="manifest-header-block border-2 border-slate-950 rounded-none overflow-hidden print:overflow-visible shrink-0 mb-2">
+                      <div
+                        className={`grid grid-cols-12 text-center font-bold border-b-2 border-slate-950 bg-white ${manifestDensity.headerText}`}
+                      >
+                        <div
+                          className={`col-span-3 ${manifestDensity.headerPad} border-l-2 border-slate-950 flex items-center justify-center font-black ${manifestDensity.brandLogoText} font-serif`}
+                        >
+                          A
+                        </div>
+                        <div
+                          className={`col-span-6 ${manifestDensity.headerPad} border-l-2 border-slate-950 flex items-center justify-center font-extrabold ${manifestDensity.brandTitleText} font-serif`}
+                        >
+                          Alnajar
+                        </div>
+                        <div
+                          className={`col-span-3 ${manifestDensity.headerPad} flex items-center justify-center font-black ${manifestDensity.brandTitleText} font-serif text-amber-900`}
+                        >
+                          النجار فيرنتشر
+                        </div>
+                      </div>
 
-                {/* Trip Header Metadata Grid */}
-                <div className={`grid grid-cols-12 text-center font-bold bg-white ${manifestDensity.metaRowText}`}>
-                  {/* Col 1 */}
-                  <div
-                    className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex justify-between items-center px-2`}
-                  >
-                    <span className="font-extrabold">التاريخ /</span>
-                    <span className="font-mono font-black dir-ltr">{tripDate}</span>
-                  </div>
+                      <div className={`grid grid-cols-12 text-center font-bold bg-white ${manifestDensity.metaRowText}`}>
+                        <div
+                          className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex justify-between items-center px-2`}
+                        >
+                          <span className="font-extrabold">التاريخ /</span>
+                          <span className="font-mono font-black dir-ltr">{tripDate}</span>
+                        </div>
 
-                  {/* Col 2 */}
-                  <div
-                    className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex items-center justify-center font-black bg-[#fff200] text-black`}
-                  >
-                    حمولة العربية
-                  </div>
+                        <div
+                          className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex items-center justify-center font-black bg-[#fff200] text-black`}
+                        >
+                          حمولة العربية
+                        </div>
 
-                  {/* Col 3 */}
-                  <div
-                    className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex items-center justify-center font-black`}
-                  >
-                    {tripDay}
-                  </div>
+                        <div
+                          className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex items-center justify-center font-black`}
+                        >
+                          {tripDay}
+                        </div>
 
-                  {/* Col 4 */}
-                  <div className={`col-span-3 ${manifestDensity.headerPad} flex justify-between items-center px-2`}>
-                    <span className="font-extrabold">اليوم :</span>
-                    <span className="font-bold">{tripDay}</span>
-                  </div>
-                </div>
+                        <div className={`col-span-3 ${manifestDensity.headerPad} flex justify-between items-center px-2`}>
+                          <span className="font-extrabold">اليوم :</span>
+                          <span className="font-bold">{tripDay}</span>
+                        </div>
+                      </div>
 
-                <div
-                  className={`grid grid-cols-12 text-center font-bold border-t-2 border-slate-950 bg-white ${manifestDensity.metaRowText}`}
-                >
-                  <div
-                    className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex justify-between items-center px-2`}
-                  >
-                    <span className="font-extrabold">اسم السواق :</span>
-                    <span className="font-black text-blue-950">{driverName}</span>
-                  </div>
+                      <div
+                        className={`grid grid-cols-12 text-center font-bold border-t-2 border-slate-950 bg-white ${manifestDensity.metaRowText}`}
+                      >
+                        <div
+                          className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex justify-between items-center px-2`}
+                        >
+                          <span className="font-extrabold">اسم السواق :</span>
+                          <span className="font-black text-blue-950">{driverName}</span>
+                        </div>
 
-                  <div
-                    className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex items-center justify-center font-black font-mono`}
-                  >
-                    {truckNumber}
-                  </div>
+                        <div
+                          className={`col-span-3 border-l-2 border-slate-950 ${manifestDensity.headerPad} flex items-center justify-center font-black font-mono`}
+                        >
+                          {truckNumber}
+                        </div>
 
-                  <div className={`col-span-6 ${manifestDensity.headerPad} flex justify-between items-center px-3`}>
-                    <span className="font-extrabold">رقم العربية :</span>
-                    <span className="font-mono font-black">{truckNumber}</span>
-                  </div>
-                </div>
-              </div>
+                        <div className={`col-span-6 ${manifestDensity.headerPad} flex justify-between items-center px-3`}>
+                          <span className="font-extrabold">رقم العربية :</span>
+                          <span className="font-mono font-black">{truckNumber}</span>
+                        </div>
+                      </div>
+                    </div>
 
-              {/* 2. CARGO MANIFEST TABLE - YELLOW HEADER ROW WITH EXACT MERGED CUSTOMER BLOCKS */}
-              <div className="manifest-table-wrapper flex-1 flex flex-col border-2 border-slate-950 rounded-none overflow-hidden">
-                <table className="w-full text-center border-collapse flex-1 h-full">
-                  {/* Yellow Column Headers */}
-                  <thead>
-                    <tr className="bg-[#fff200] text-black font-black border-b-2 border-slate-950">
-                      <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-2/12`}>اسم العميل</th>
-                      <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-[5%]`}>م</th>
-                      <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-3/12`}>الاسم</th>
-                      <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-3/12`}>البيان</th>
-                      <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-2/12`}>ملاحظات</th>
-                      <th className={`${manifestDensity.tableTh} w-2/12`}>اسم السيلز</th>
-                    </tr>
-                  </thead>
+                    {/* 2. CARGO MANIFEST TABLE */}
+                    <div className="manifest-table-wrapper flex-1 flex flex-col print:block border-2 border-slate-950 rounded-none overflow-hidden print:overflow-visible">
+                      <table className="w-full text-center border-collapse flex-1 h-full print:h-auto print:flex-none">
+                        <thead>
+                          <tr className="bg-[#fff200] text-black font-black border-b-2 border-slate-950">
+                            <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-2/12`}>اسم العميل</th>
+                            <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-[5%]`}>م</th>
+                            <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-3/12`}>الاسم</th>
+                            <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-3/12`}>البيان</th>
+                            <th className={`${manifestDensity.tableTh} border-l-2 border-slate-950 w-2/12`}>ملاحظات</th>
+                            <th className={`${manifestDensity.tableTh} w-2/12`}>اسم السيلز</th>
+                          </tr>
+                        </thead>
 
-                  {/* Table Body */}
-                  <tbody className="divide-y-2 divide-slate-950 font-bold h-full">
-                    {groupedCustomerRows.map((group, groupIdx) => {
-                      const isExhibition = group.customerName.trim() === 'المعرض';
-
-                      return (
-                        <React.Fragment key={`group-${groupIdx}-${group.customerName}`}>
-                          {group.itemsList.map((item, itemIdx) => {
-                            const isFirstRowOfGroup = itemIdx === 0;
+                        <tbody className="divide-y-2 divide-slate-950 font-bold h-full print:h-auto">
+                          {singleSlice.groups.map((group, groupIdx) => {
+                            const isExhibition = group.customerName.trim() === 'المعرض';
 
                             return (
-                              <tr
-                                key={`manifest-item-${item.id}-${itemIdx}`}
-                                className={`border-b border-slate-950 ${manifestDensity.minRowHeight} ${
-                                  isExhibition ? 'bg-amber-100/90 font-extrabold' : 'bg-white hover:bg-slate-50'
-                                }`}
-                                style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
-                              >
-                                {/* 1. Customer Name (Merged Row if multi-item customer) */}
-                                {isFirstRowOfGroup && (
-                                  <td
-                                    rowSpan={group.itemsList.length}
-                                    className={`${manifestDensity.tableTd} ${manifestDensity.custName} border-l-2 border-slate-950 align-middle ${
-                                      isExhibition ? 'bg-[#fff200] text-black font-black' : 'bg-[#ffffcc]'
-                                    }`}
-                                  >
-                                    {group.customerName}
-                                  </td>
-                                )}
+                              <React.Fragment key={`group-${groupIdx}-${group.customerName}`}>
+                                {group.itemsList.map((item, itemIdx) => {
+                                  const isFirstRowOfGroup = itemIdx === 0;
 
-                                {/* 2. Quantity / Count */}
-                                <td
-                                  className={`${manifestDensity.tableTd} border-l-2 border-slate-950 font-mono font-bold align-middle`}
-                                >
-                                  {item.qty}
-                                </td>
+                                  return (
+                                    <tr
+                                      key={`manifest-item-${item.id}-${itemIdx}`}
+                                      className={`border-b border-slate-950 ${manifestDensity.minRowHeight} ${
+                                        isExhibition ? 'bg-amber-100/90 font-extrabold' : 'bg-white hover:bg-slate-50'
+                                      }`}
+                                      style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
+                                    >
+                                      {isFirstRowOfGroup && (
+                                        <td
+                                          rowSpan={group.itemsList.length}
+                                          className={`${manifestDensity.tableTd} ${manifestDensity.custName} border-l-2 border-slate-950 align-middle ${
+                                            isExhibition ? 'bg-[#fff200] text-black font-black' : 'bg-[#ffffcc]'
+                                          }`}
+                                        >
+                                          {group.customerName}
+                                        </td>
+                                      )}
 
-                                {/* 3. Item Name / الاسم */}
-                                <td
-                                  className={`${manifestDensity.tableTd} border-l-2 border-slate-950 text-right pr-2 font-extrabold align-middle text-blue-950`}
-                                >
-                                  {item.itemType === 'showroom' || item.notes.includes('عروض') ? (
-                                    <span className="inline-block bg-amber-200 text-amber-950 px-1 py-0.2 rounded text-[9px] font-black me-1 border border-amber-400">
-                                      🏢 عروض المعرض
-                                    </span>
-                                  ) : item.itemType === 'accessories' || item.notes.includes('نواقص') ? (
-                                    <span className="inline-block bg-purple-200 text-purple-950 px-1 py-0.2 rounded text-[9px] font-black me-1 border border-purple-400">
-                                      🧩 نواقص وتكميلي
-                                    </span>
-                                  ) : (item.itemType === 'return' || item.notes.includes('مرتجع')) ? (
-                                    <span className="inline-block bg-rose-200 text-rose-950 px-1 py-0.2 rounded text-[9px] font-black me-1 border border-rose-400">
-                                      🔁 مرتجع
-                                    </span>
-                                  ) : null}
-                                  {item.itemName}
-                                </td>
+                                      <td
+                                        className={`${manifestDensity.tableTd} border-l-2 border-slate-950 font-mono font-bold align-middle`}
+                                      >
+                                        {item.qty}
+                                      </td>
 
-                                {/* 4. Details / البيان */}
-                                <td
-                                  className={`${manifestDensity.tableTd} border-l-2 border-slate-950 text-right pr-2 font-semibold leading-snug align-middle`}
-                                >
-                                  {item.specsDetails || '-'}
-                                </td>
+                                      <td
+                                        className={`${manifestDensity.tableTd} border-l-2 border-slate-950 text-right pr-2 font-extrabold align-middle text-blue-950`}
+                                      >
+                                        {item.itemType === 'showroom' || item.notes.includes('عروض') ? (
+                                          <span className="inline-block bg-amber-200 text-amber-950 px-1 py-0.2 rounded text-[9px] font-black me-1 border border-amber-400">
+                                            🏢 عروض المعرض
+                                          </span>
+                                        ) : item.itemType === 'accessories' || item.notes.includes('نواقص') ? (
+                                          <span className="inline-block bg-purple-200 text-purple-950 px-1 py-0.2 rounded text-[9px] font-black me-1 border border-purple-400">
+                                            🧩 نواقص وتكميلي
+                                          </span>
+                                        ) : item.itemType === 'return' || item.notes.includes('مرتجع') ? (
+                                          <span className="inline-block bg-rose-200 text-rose-950 px-1 py-0.2 rounded text-[9px] font-black me-1 border border-rose-400">
+                                            🔁 مرتجع
+                                          </span>
+                                        ) : null}
+                                        {item.itemName}
+                                      </td>
 
-                                {/* 5. Notes / ملاحظات */}
-                                <td
-                                  className={`${manifestDensity.tableTd} border-l-2 border-slate-950 text-center font-bold align-middle ${
-                                    item.itemType === 'return' || item.notes.includes('مرتجع')
-                                      ? 'bg-rose-100 text-rose-950 font-black'
-                                      : ''
-                                  }`}
-                                >
-                                  {item.notes}
-                                </td>
+                                      <td
+                                        className={`${manifestDensity.tableTd} border-l-2 border-slate-950 text-right pr-2 font-semibold leading-snug align-middle`}
+                                      >
+                                        {item.specsDetails || '-'}
+                                      </td>
 
-                                {/* 6. Salesperson Name (Merged Row if multi-item customer) */}
-                                {isFirstRowOfGroup && (
-                                  <td
-                                    rowSpan={group.itemsList.length}
-                                    className={`${manifestDensity.tableTd} font-bold align-middle bg-amber-50/50`}
-                                  >
-                                    {group.salesperson}
-                                  </td>
-                                )}
-                              </tr>
+                                      <td
+                                        className={`${manifestDensity.tableTd} border-l-2 border-slate-950 text-center font-bold align-middle ${
+                                          item.itemType === 'return' || item.notes.includes('مرتجع')
+                                            ? 'bg-rose-100 text-rose-950 font-black'
+                                            : ''
+                                        }`}
+                                      >
+                                        {item.notes}
+                                      </td>
+
+                                      {isFirstRowOfGroup && (
+                                        <td
+                                          rowSpan={group.itemsList.length}
+                                          className={`${manifestDensity.tableTd} font-bold align-middle bg-amber-50/50`}
+                                        >
+                                          {group.salesperson}
+                                        </td>
+                                      )}
+                                    </tr>
+                                  );
+                                })}
+                              </React.Fragment>
                             );
                           })}
-                        </React.Fragment>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
 
-            {/* FOOTER SIGN-OFF */}
-            <div
-              className={`manifest-footer border-t border-slate-400 mt-auto flex items-center justify-between font-bold text-slate-800 ${manifestDensity.footerPad}`}
-              style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
-            >
-              <div>توقيع أمين المخزن / المصنع : ...................................</div>
-              <div>
-                توقيع السواق الاستلام : <span className="font-extrabold text-slate-950">{driverName}</span>
+                  {/* FOOTER SIGN-OFF */}
+                  <div
+                    className={`manifest-footer border-t border-slate-400 mt-auto flex items-center justify-between font-bold text-slate-800 ${manifestDensity.footerPad}`}
+                    style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}
+                  >
+                    <div>توقيع أمين المخزن / المصنع : ...................................</div>
+                    <div>
+                      توقيع السواق الاستلام : <span className="font-extrabold text-slate-950">{driverName}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                id="printable-truck-manifest"
+                className="manifest-two-page-container w-full max-w-[210mm] flex flex-col gap-6 print:block print:gap-0"
+              >
+                {manifestPageSlices.map((slice, idx) => renderSheet(slice, idx))}
               </div>
-            </div>
-          </div>
+            );
+          })()}
         </div>
       </div>
     </div>

@@ -16,6 +16,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useFeedback } from '../contexts/FeedbackContext';
 import { canCancelOrder, hasPermission } from '../lib/permissions';
 import { isArchivedOrder } from '../utils/orderLifecycle';
+import { PLANNING_YEARS, normalizeIsoDate } from '../utils/smartSearchEngine';
 
 interface ArchiveViewProps {
   orders: JobOrderPopulated[];
@@ -45,9 +46,9 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
   const archivedOrders = useMemo(() => orders.filter(isArchivedOrder), [orders]);
 
   const availableYears = useMemo(() => {
-    const years = new Set<string>();
+    const years = new Set<string>(PLANNING_YEARS.map(String));
     archivedOrders.forEach((o) => {
-      const d = (o.delivered_at || o.delivery_date || o.contract_date || '').trim();
+      const d = normalizeIsoDate(o.delivered_at || o.delivery_date || o.contract_date);
       if (d.length >= 4) years.add(d.slice(0, 4));
     });
     return Array.from(years).sort().reverse();
@@ -59,7 +60,7 @@ export const ArchiveView: React.FC<ArchiveViewProps> = ({
     return archivedOrders
       .filter((ord) => {
         if (selectedYear !== 'all') {
-          const d = (ord.delivered_at || ord.delivery_date || ord.contract_date || '').trim();
+          const d = normalizeIsoDate(ord.delivered_at || ord.delivery_date || ord.contract_date);
           if (!d.startsWith(selectedYear)) return false;
         }
 

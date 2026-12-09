@@ -16,8 +16,22 @@ import { CriticalOverdueReport } from './components/CriticalOverdueReport';
 import { BottleneckReport } from './components/BottleneckReport';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { ExecutiveDashboard } from './components/ExecutiveDashboard';
+import { CostingStudio } from './components/CostingStudio';
+import { WeeklyCostingStudio } from './components/WeeklyCostingStudio';
 import { SmartSearchStudio, SmartSearchSeed } from './components/SmartSearchStudio';
 import { SmartSearchFilters } from './utils/smartSearchEngine';
+import {
+  CategoryCostTemplate,
+  FactoryMonthlyOverheadConfig,
+  OrderCostSheet,
+} from './utils/costingEngine';
+import {
+  StaffMember,
+  StageMaterialTransaction,
+  WarehouseItem,
+  WeeklyCostClosure,
+} from './utils/weeklyCostingEngine';
+import { CatalogCategoryId } from './utils/furnitureCatalog';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { FeedbackProvider, useFeedback } from './contexts/FeedbackContext';
 import { AiAssistant } from './components/AiAssistant';
@@ -57,6 +71,21 @@ import {
   deleteDeliveryReceiptFromFirestore,
   subscribeToFactorySettings,
   saveFactorySettingsToFirestore,
+  updateOrderCostSheetInFirestore,
+  batchUpdateOrderCostSheetsInFirestore,
+  subscribeToWarehouseItems,
+  saveWarehouseItemToFirestore,
+  saveBatchWarehouseItemsToFirestore,
+  deleteWarehouseItemFromFirestore,
+  subscribeToStageMaterialTxns,
+  saveStageMaterialTxnToFirestore,
+  deleteStageMaterialTxnFromFirestore,
+  subscribeToStaffRoster,
+  saveStaffMemberToFirestore,
+  saveBatchStaffRosterToFirestore,
+  deleteStaffMemberFromFirestore,
+  subscribeToWeeklyCostClosures,
+  saveWeeklyCostClosureToFirestore,
 } from './lib/firebase';
 
 import {
@@ -85,6 +114,7 @@ import {
 import {
   FactorySettings,
   getStoredFactorySettings,
+  mergeFactorySettings,
   saveStoredFactorySettings,
 } from './utils/settingsStore';
 
@@ -152,6 +182,46 @@ function MainApp() {
         }).deliveryReceipts
       : []
   );
+  const [warehouseItems, setWarehouseItems] = useState<WarehouseItem[]>(() =>
+    isDemoMode
+      ? loadLocalWorkspaceState({
+          orders: [],
+          customers: initialCustomers,
+          truckManifests: initialTruckManifests,
+          deliveryReceipts: [],
+        }).warehouseItems || []
+      : []
+  );
+  const [stageMaterialTxns, setStageMaterialTxns] = useState<StageMaterialTransaction[]>(() =>
+    isDemoMode
+      ? loadLocalWorkspaceState({
+          orders: [],
+          customers: initialCustomers,
+          truckManifests: initialTruckManifests,
+          deliveryReceipts: [],
+        }).stageMaterialTxns || []
+      : []
+  );
+  const [staffRoster, setStaffRoster] = useState<StaffMember[]>(() =>
+    isDemoMode
+      ? loadLocalWorkspaceState({
+          orders: [],
+          customers: initialCustomers,
+          truckManifests: initialTruckManifests,
+          deliveryReceipts: [],
+        }).staffRoster || []
+      : []
+  );
+  const [weeklyCostClosures, setWeeklyCostClosures] = useState<WeeklyCostClosure[]>(() =>
+    isDemoMode
+      ? loadLocalWorkspaceState({
+          orders: [],
+          customers: initialCustomers,
+          truckManifests: initialTruckManifests,
+          deliveryReceipts: [],
+        }).weeklyCostClosures || []
+      : []
+  );
 
   const [isDemoHydrated, setIsDemoHydrated] = useState<boolean>(isDemoMode);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(isDemoMode ? 'demo' : 'connecting');
@@ -164,6 +234,7 @@ function MainApp() {
   const [orderToEdit, setOrderToEdit] = useState<JobOrderPopulated | null>(null);
   const [selectedCustomerForReceiptId, setSelectedCustomerForReceiptId] = useState<string>('');
   const [selectedOrderForReceiptId, setSelectedOrderForReceiptId] = useState<string>('');
+  const [selectedOrderForCostingId, setSelectedOrderForCostingId] = useState<string>('');
   const [smartSearchSeed, setSmartSearchSeed] = useState<SmartSearchSeed | null>(null);
 
   const handleOpenSmartSearch = (filters: Partial<SmartSearchFilters>) => {
@@ -247,6 +318,10 @@ function MainApp() {
     setCustomers(snapshot.customers);
     setTruckManifests(snapshot.truckManifests);
     setDeliveryReceipts(snapshot.deliveryReceipts);
+    setWarehouseItems(snapshot.warehouseItems || []);
+    setStageMaterialTxns(snapshot.stageMaterialTxns || []);
+    setStaffRoster(snapshot.staffRoster || []);
+    setWeeklyCostClosures(snapshot.weeklyCostClosures || []);
     setSyncedSettings(getStoredFactorySettings());
     setSyncStatus('demo');
     setIsDemoHydrated(true);
@@ -260,8 +335,23 @@ function MainApp() {
       customers,
       truckManifests,
       deliveryReceipts,
+      warehouseItems,
+      stageMaterialTxns,
+      staffRoster,
+      weeklyCostClosures,
     });
-  }, [isDemoMode, isDemoHydrated, orders, customers, truckManifests, deliveryReceipts]);
+  }, [
+    isDemoMode,
+    isDemoHydrated,
+    orders,
+    customers,
+    truckManifests,
+    deliveryReceipts,
+    warehouseItems,
+    stageMaterialTxns,
+    staffRoster,
+    weeklyCostClosures,
+  ]);
 
   // Live Cloud Mode: Seed baseline workshop data FIRST, then attach Firestore real-time listeners
   useEffect(() => {
@@ -314,10 +404,26 @@ function MainApp() {
         }, handleListenerError('إقرارات الاستلام')),
         subscribeToFactorySettings((cloudSettings) => {
           if (cancelled) return;
-          const merged = { ...getStoredFactorySettings(), ...cloudSettings };
+          const merged = mergeFactorySettings({ ...getStoredFactorySettings(), ...cloudSettings });
           setSyncedSettings(merged);
           saveStoredFactorySettings(merged);
-        }, handleListenerError('إعدادات المصنع'))
+        }, handleListenerError('إعدادات المصنع')),
+        subscribeToWarehouseItems((items) => {
+          if (cancelled) return;
+          setWarehouseItems(items);
+        }, handleListenerError('أصناف المخزن')),
+        subscribeToStageMaterialTxns((txns) => {
+          if (cancelled) return;
+          setStageMaterialTxns(txns);
+        }, handleListenerError('حركات صرف المراحل')),
+        subscribeToStaffRoster((staff) => {
+          if (cancelled) return;
+          setStaffRoster(staff);
+        }, handleListenerError('هيكل العمالة والرواتب')),
+        subscribeToWeeklyCostClosures((closures) => {
+          if (cancelled) return;
+          setWeeklyCostClosures(closures);
+        }, handleListenerError('سجل الإقفال الأسبوعي'))
       );
 
       if (!cancelled && seedResult.synced) {
@@ -381,6 +487,10 @@ function MainApp() {
           order_number: payload.job_order.order_number,
           customer_id: custId,
           room_model_code: payload.job_order.room_model_code,
+          category: payload.job_order.category,
+          sub_category: payload.job_order.sub_category,
+          model_name: payload.job_order.model_name,
+          build_type: payload.job_order.build_type,
           contract_date: payload.job_order.contract_date,
           delivery_date: payload.job_order.delivery_date,
           general_specs: payload.job_order.general_specs,
@@ -597,6 +707,82 @@ function MainApp() {
     }
   };
 
+  // Handle Single Order Cost Sheet Save
+  const handleSaveOrderCostSheet = async (orderId: string, costSheet: OrderCostSheet) => {
+    const targetOrder = orders.find((o) => o.id === orderId);
+    const nowIso = new Date().toISOString();
+
+    if (!isDemoMode) {
+      await updateOrderCostSheetInFirestore(orderId, costSheet, targetOrder);
+      if (userProfile) {
+        await logAuditEvent({
+          user_uid: userProfile.uid,
+          user_email: userProfile.email,
+          user_role: userProfile.role,
+          action: 'ORDER_COST_SHEET_SAVED',
+          entity_type: 'job_order',
+          entity_id: orderId,
+          after: {
+            order_number: targetOrder?.order_number,
+            cost_source: costSheet.cost_source,
+            updated_at: costSheet.updated_at,
+          },
+          reason: 'حفظ واعتماد شيت تكلفة أمر الشغل',
+        });
+      }
+    }
+
+    setOrders((prev) =>
+      prev.map((ord) =>
+        ord.id === orderId ? { ...ord, cost_sheet: costSheet, updated_at: nowIso } : ord
+      )
+    );
+    if (selectedOrderForCard && selectedOrderForCard.id === orderId) {
+      setSelectedOrderForCard((prev) =>
+        prev ? { ...prev, cost_sheet: costSheet, updated_at: nowIso } : null
+      );
+    }
+  };
+
+  // Handle Batch / Customer Bundle Order Cost Sheets Save
+  const handleBatchSaveOrderCostSheets = async (
+    updates: Array<{ orderId: string; costSheet: OrderCostSheet }>
+  ) => {
+    if (!updates || updates.length === 0) return;
+    const nowIso = new Date().toISOString();
+    const updateMap = new Map(updates.map((u) => [u.orderId, u.costSheet]));
+    const fallbackOrdersById = new Map(orders.map((o) => [o.id, o]));
+
+    if (!isDemoMode) {
+      await batchUpdateOrderCostSheetsInFirestore(updates, fallbackOrdersById);
+      if (userProfile) {
+        await logAuditEvent({
+          user_uid: userProfile.uid,
+          user_email: userProfile.email,
+          user_role: userProfile.role,
+          action: 'BATCH_ORDER_COST_SHEETS_SAVED',
+          entity_type: 'job_order',
+          entity_id: updates.map((u) => u.orderId).join(','),
+          after: { updated_count: updates.length },
+          reason: 'اعتماد وحفظ تكاليف دفعة أوامر شغل وتوزيع المصروف المشترك',
+        });
+      }
+    }
+
+    setOrders((prev) =>
+      prev.map((ord) => {
+        const nextSheet = updateMap.get(ord.id);
+        return nextSheet ? { ...ord, cost_sheet: nextSheet, updated_at: nowIso } : ord;
+      })
+    );
+    if (selectedOrderForCard && updateMap.has(selectedOrderForCard.id)) {
+      const nextSheet = updateMap.get(selectedOrderForCard.id)!;
+      setSelectedOrderForCard((prev) =>
+        prev ? { ...prev, cost_sheet: nextSheet, updated_at: nowIso } : null
+      );
+    }
+  };
+
   // Handle Order Deletion
   const handleDeleteOrder = async (id: string) => {
     try {
@@ -703,6 +889,10 @@ function MainApp() {
             order_number: payload.job_order.order_number,
             customer_id: custId,
             room_model_code: payload.job_order.room_model_code,
+            category: payload.job_order.category,
+            sub_category: payload.job_order.sub_category,
+            model_name: payload.job_order.model_name,
+            build_type: payload.job_order.build_type,
             contract_date: payload.job_order.contract_date,
             delivery_date: payload.job_order.delivery_date,
             general_specs: payload.job_order.general_specs,
@@ -1116,6 +1306,177 @@ function MainApp() {
           <MonthlyDeliveredReport orders={orders} />
         )}
 
+        {/* TAB 8-B: JOB ORDER & BATCH COSTING STUDIO */}
+        {activeTab === 'costing-studio' && (
+          <CostingStudio
+            orders={orders}
+            customers={customers}
+            costTemplates={syncedSettings.costTemplates}
+            overheadConfig={syncedSettings.monthlyOverhead}
+            initialOrderId={selectedOrderForCostingId}
+            onSaveOrderCostSheet={handleSaveOrderCostSheet}
+            onBatchSaveOrderCostSheets={handleBatchSaveOrderCostSheets}
+            onSaveCostTemplates={async (templates: Record<CatalogCategoryId, CategoryCostTemplate>) => {
+              const nextSettings = mergeFactorySettings({
+                ...syncedSettings,
+                costTemplates: templates,
+              });
+              setSyncedSettings(nextSettings);
+              saveStoredFactorySettings(nextSettings);
+              if (!isDemoMode) {
+                await saveFactorySettingsToFirestore(nextSettings);
+              }
+            }}
+            onOpenWeeklyCosting={() => setActiveTab('weekly-costing')}
+            onSaveOverheadConfig={async (config: FactoryMonthlyOverheadConfig) => {
+              const nextSettings = mergeFactorySettings({
+                ...syncedSettings,
+                monthlyOverhead: config,
+              });
+              setSyncedSettings(nextSettings);
+              saveStoredFactorySettings(nextSettings);
+              if (!isDemoMode) {
+                await saveFactorySettingsToFirestore(nextSettings);
+                if (userProfile) {
+                  await logAuditEvent({
+                    user_uid: userProfile.uid,
+                    user_email: userProfile.email,
+                    user_role: userProfile.role,
+                    action: 'FACTORY_OVERHEAD_CONFIG_SAVED',
+                    entity_type: 'factory_settings',
+                    entity_id: 'monthlyOverhead',
+                    after: {
+                      allocationBasis: config.allocationBasis,
+                      monthlyTargetRevenue: config.monthlyTargetRevenue,
+                      updatedAt: config.updatedAt,
+                    },
+                    reason: 'تحديث وحفظ إعدادات المصاريف الثابتة والمرافق والإدارة للمصنع',
+                  });
+                }
+              }
+            }}
+          />
+        )}
+
+        {/* TAB 8-C: WEEKLY COSTING, WAREHOUSE STAGE ISSUES & PAYROLL */}
+        {activeTab === 'weekly-costing' && (
+          <WeeklyCostingStudio
+            orders={orders}
+            warehouseItems={warehouseItems}
+            stageMaterialTxns={stageMaterialTxns}
+            staffRoster={staffRoster}
+            weeklyCostClosures={weeklyCostClosures}
+            monthlyOverheadConfig={syncedSettings.monthlyOverhead}
+            onOpenCostingStudio={() => setActiveTab('costing-studio')}
+            onSaveWarehouseItem={async (item) => {
+              if (!isDemoMode) {
+                await saveWarehouseItemToFirestore(item);
+              }
+              setWarehouseItems((prev) => [
+                item,
+                ...prev.filter((i) => i.id !== item.id),
+              ]);
+            }}
+            onSaveBatchWarehouseItems={async (items) => {
+              if (!isDemoMode) {
+                await saveBatchWarehouseItemsToFirestore(items);
+              }
+              setWarehouseItems((prev) => {
+                const map = new Map(prev.map((i) => [i.id, i]));
+                items.forEach((it) => map.set(it.id, it));
+                return Array.from(map.values());
+              });
+            }}
+            onDeleteWarehouseItem={async (itemId) => {
+              if (!isDemoMode) {
+                await deleteWarehouseItemFromFirestore(itemId);
+              }
+              setWarehouseItems((prev) => prev.filter((i) => i.id !== itemId));
+            }}
+            onRecordStageMaterialTxn={async (txn, updatedWarehouseItem) => {
+              if (!isDemoMode) {
+                await saveStageMaterialTxnToFirestore(txn);
+                if (updatedWarehouseItem) {
+                  await saveWarehouseItemToFirestore(updatedWarehouseItem);
+                }
+              }
+              setStageMaterialTxns((prev) => [txn, ...prev.filter((t) => t.id !== txn.id)]);
+              if (updatedWarehouseItem) {
+                setWarehouseItems((prev) =>
+                  prev.map((i) => (i.id === updatedWarehouseItem.id ? updatedWarehouseItem : i))
+                );
+              }
+            }}
+            onDeleteStageMaterialTxn={async (txn, revertedWarehouseItem) => {
+              if (!isDemoMode) {
+                await deleteStageMaterialTxnFromFirestore(txn.id);
+                if (revertedWarehouseItem) {
+                  await saveWarehouseItemToFirestore(revertedWarehouseItem);
+                }
+              }
+              setStageMaterialTxns((prev) => prev.filter((t) => t.id !== txn.id));
+              if (revertedWarehouseItem) {
+                setWarehouseItems((prev) =>
+                  prev.map((i) => (i.id === revertedWarehouseItem.id ? revertedWarehouseItem : i))
+                );
+              }
+            }}
+            onSaveStaffMember={async (member) => {
+              if (!isDemoMode) {
+                await saveStaffMemberToFirestore(member);
+              }
+              setStaffRoster((prev) => [
+                member,
+                ...prev.filter((m) => m.id !== member.id),
+              ]);
+            }}
+            onSaveBatchStaffRoster={async (staff) => {
+              if (!isDemoMode) {
+                await saveBatchStaffRosterToFirestore(staff);
+              }
+              setStaffRoster((prev) => {
+                const map = new Map(prev.map((m) => [m.id, m]));
+                staff.forEach((m) => map.set(m.id, m));
+                return Array.from(map.values());
+              });
+            }}
+            onDeleteStaffMember={async (staffId) => {
+              if (!isDemoMode) {
+                await deleteStaffMemberFromFirestore(staffId);
+              }
+              setStaffRoster((prev) => prev.filter((m) => m.id !== staffId));
+            }}
+            onSaveWeeklyClosure={async (closure) => {
+              if (!isDemoMode) {
+                await saveWeeklyCostClosureToFirestore(closure);
+                if (userProfile) {
+                  await logAuditEvent({
+                    user_uid: userProfile.uid,
+                    user_email: userProfile.email,
+                    user_role: userProfile.role,
+                    action: closure.isClosed ? 'WEEKLY_COST_CLOSURE_LOCKED' : 'WEEKLY_COST_CLOSURE_SAVED',
+                    entity_type: 'weekly_costing',
+                    entity_id: closure.id,
+                    after: {
+                      weekStart: closure.weekStart,
+                      weekEnd: closure.weekEnd,
+                      staffCount: closure.payrollEntries.length,
+                      isClosed: closure.isClosed,
+                    },
+                    reason: 'حفظ كشف الرواتب والمصاريف والإقفال الأسبوعي',
+                  });
+                }
+              }
+              setWeeklyCostClosures((prev) => [
+                closure,
+                ...prev.filter((c) => c.id !== closure.id),
+              ]);
+            }}
+            onSyncOrderCostSheet={handleSaveOrderCostSheet}
+            onBatchSyncOrderCostSheets={handleBatchSaveOrderCostSheets}
+          />
+        )}
+
         {/* TAB 9: USER MANAGEMENT & RBAC GOVERNANCE */}
         {activeTab === 'user-management' && (
           <UserManagementView />
@@ -1201,6 +1562,11 @@ function MainApp() {
             setSelectedOrderForCard(null);
             handleOpenDeliveryReceiptForOrder(ord);
           }}
+          onOpenCosting={(ord) => {
+            setSelectedOrderForCard(null);
+            setSelectedOrderForCostingId(ord.id);
+            setActiveTab('costing-studio');
+          }}
           onEditOrder={(ord) => {
             setOrderToEdit(ord);
             setIsNewOrderModalOpen(true);
@@ -1217,6 +1583,7 @@ function MainApp() {
           }}
           onSubmit={handleSaveOrder}
           orderToEdit={orderToEdit}
+          modelCatalog={syncedSettings.modelCatalog}
         />
       )}
 
