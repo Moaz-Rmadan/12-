@@ -41,6 +41,8 @@ interface CustomerDeliveryReceiptViewProps {
   receipts?: DeliveryReceiptRecord[];
   initialCustomerId?: string;
   initialOrderId?: string;
+  initialReceiptId?: string;
+  onOpenLogisticsHistory?: () => void;
   onCloseModal?: () => void;
   onIssueReceipt?: (params: {
     customer: Customer;
@@ -60,6 +62,8 @@ export const CustomerDeliveryReceiptView: React.FC<CustomerDeliveryReceiptViewPr
   receipts = [],
   initialCustomerId,
   initialOrderId,
+  initialReceiptId,
+  onOpenLogisticsHistory,
   onCloseModal,
   onIssueReceipt,
   onDeleteReceipt,
@@ -67,26 +71,47 @@ export const CustomerDeliveryReceiptView: React.FC<CustomerDeliveryReceiptViewPr
 }) => {
   const { userProfile } = useAuth();
 
+  const initialReceiptMatch = useMemo(() => {
+    if (!initialReceiptId) return null;
+    return receipts.find((r) => r.id === initialReceiptId) || null;
+  }, [initialReceiptId, receipts]);
+
   const initialSelection = useMemo(
     () =>
       resolveInitialReceiptSelection({
         orders,
         customers,
-        initialCustomerId,
+        initialCustomerId: initialReceiptMatch?.customer_id || initialCustomerId,
         initialOrderId,
       }),
-    [orders, customers, initialCustomerId, initialOrderId]
+    [orders, customers, initialCustomerId, initialOrderId, initialReceiptMatch?.customer_id]
   );
 
   // Currently selected customer
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(initialSelection.customerId);
   // Selected Order IDs included in the current receipt
-  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>(initialSelection.selectedOrderIds);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>(
+    initialReceiptMatch?.order_ids?.length
+      ? initialReceiptMatch.order_ids
+      : initialSelection.selectedOrderIds
+  );
   // Viewing an already saved receipt record (null = live builder mode)
-  const [viewingSavedReceipt, setViewingSavedReceipt] = useState<DeliveryReceiptRecord | null>(null);
+  const [viewingSavedReceipt, setViewingSavedReceipt] = useState<DeliveryReceiptRecord | null>(
+    initialReceiptMatch
+  );
 
-  // Sync selection whenever user navigates here from a specific order or customer
+  // Sync selection whenever user navigates here from a specific receipt, order, or customer
   useEffect(() => {
+    if (initialReceiptId) {
+      const targetReceipt = receipts.find((r) => r.id === initialReceiptId) || null;
+      if (targetReceipt) {
+        setViewingSavedReceipt(targetReceipt);
+        setSelectedCustomerId(targetReceipt.customer_id);
+        setSelectedOrderIds(targetReceipt.order_ids || []);
+        return;
+      }
+    }
+
     const resolved = resolveInitialReceiptSelection({
       orders,
       customers,
@@ -101,7 +126,7 @@ export const CustomerDeliveryReceiptView: React.FC<CustomerDeliveryReceiptViewPr
         : null;
       setViewingSavedReceipt(existingLinkedReceipt);
     }
-  }, [initialCustomerId, initialOrderId]);
+  }, [initialCustomerId, initialOrderId, initialReceiptId]);
 
   const selectedCustomer = useMemo(() => {
     return customers.find((c) => c.id === selectedCustomerId) || null;
@@ -524,6 +549,18 @@ export const CustomerDeliveryReceiptView: React.FC<CustomerDeliveryReceiptViewPr
             <Download className="w-4 h-4 text-amber-300" />
             <span>نسخة طباعة A4</span>
           </button>
+
+          {onOpenLogisticsHistory && (
+            <button
+              type="button"
+              onClick={onOpenLogisticsHistory}
+              title="فتح سجل وبحث كل الإقرارات والحمولات"
+              className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-xs sm:text-sm font-black text-white bg-white/10 hover:bg-white/20 border border-white/20 transition-all cursor-pointer active:scale-95 whitespace-nowrap"
+            >
+              <History className="w-4 h-4 text-amber-300" />
+              <span>السجل الشامل</span>
+            </button>
+          )}
         </div>
       </div>
 

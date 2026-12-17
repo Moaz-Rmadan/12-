@@ -131,6 +131,11 @@ test('multi-order customers have distinct primary sheets per order and critical 
     'cust-gamal-shawky',
     'cust-shady-samir',
     'cust-ganna-tamer',
+    'cust-ahmed-saeed',
+    'cust-youssef-refaat',
+    'cust-mohamed-tamimy',
+    'cust-hania-barakat',
+    'cust-david-alfy',
   ];
 
   for (const custId of multiOrderCustomers) {
@@ -188,12 +193,15 @@ test('multi-order customers have distinct primary sheets per order and critical 
     'ord-zeinab-1 must reflect updated paint_details (اغمق درجتين)'
   );
 
-  // Spot-check the 7 newly imported factory job orders
-  assert.equal(populated.filter((o) => o.customer_id === 'cust-hossam-azmazy').length, 4);
+  // Spot-check the newly imported factory job orders (ا. حسام محمد الازمازي now has 5 orders including 3 بافات)
+  assert.equal(populated.filter((o) => o.customer_id === 'cust-hossam-azmazy').length, 5);
   assert.equal(byId.get('ord-hossam-azmazy-1')?.category, 'master_bedroom');
   assert.equal(byId.get('ord-hossam-azmazy-2')?.category, 'master_bedroom');
   assert.equal(byId.get('ord-hossam-azmazy-3')?.category, 'living_room');
   assert.equal(byId.get('ord-hossam-azmazy-4')?.category, 'master_bedroom');
+  assert.equal(byId.get('ord-hossam-azmazy-5')?.category, 'living_room');
+  assert.equal(byId.get('ord-hossam-azmazy-5')?.contract_date, '2026-11-20');
+  assert.equal(byId.get('ord-hossam-azmazy-5')?.delivery_date, '2026-12-02');
   assert.equal(byId.get('ord-enas-kamal-1')?.category, 'living_room');
   assert.equal(byId.get('ord-hany-tawfik-1')?.category, 'living_room');
   assert.equal(byId.get('ord-hany-tawfik-2')?.category, 'shoe_cabinet');
@@ -249,6 +257,112 @@ test('multi-order customers have distinct primary sheets per order and critical 
   assert.equal(byId.get('ord-ganna-tamer-2')?.category, 'shoe_cabinet');
   assert.equal(byId.get('ord-ganna-tamer-2')?.contract_date, '2026-06-06');
   assert.equal(byId.get('ord-ganna-tamer-2')?.delivery_date, '2026-09-30');
+
+  // Spot-check ا. جورج ميلاد
+  const georgeOrder = byId.get('ord-george-milad-1');
+  assert.ok(georgeOrder, 'ord-george-milad-1 must exist');
+  assert.equal(georgeOrder.category, 'living_room');
+  assert.equal(georgeOrder.contract_date, '2026-11-20');
+  assert.equal(georgeOrder.delivery_date, '2026-11-26');
+  assert.equal(georgeOrder.attachments?.length, 1);
+
+  // Spot-check أحمد سعيد 7 orders from handwritten sheet
+  const ahmedSaeedOrders = populated.filter((o) => o.customer_id === 'cust-ahmed-saeed');
+  assert.equal(ahmedSaeedOrders.length, 7, 'أحمد سعيد must have exactly 7 orders');
+  assert.equal(byId.get('ord-ahmed-saeed-1')?.category, 'master_bedroom');
+  assert.equal(byId.get('ord-ahmed-saeed-1')?.general_specs, 'غرفة نوم لاين كاملة + بانكيت');
+  assert.equal(byId.get('ord-ahmed-saeed-2')?.category, 'dining_room');
+  assert.equal(byId.get('ord-ahmed-saeed-2')?.general_specs, 'غرفة سفرة كاملة بنيش مخصوص 80 سم في عمق 30 سم - كرسي مكة');
+  assert.equal(byId.get('ord-ahmed-saeed-3')?.category, 'youth_bedroom');
+  assert.equal(byId.get('ord-ahmed-saeed-3')?.general_specs, 'غرفة أطفال بونيكيو كاملة + بوف');
+  assert.equal(byId.get('ord-ahmed-saeed-4')?.category, 'corner_sofa');
+  assert.equal(byId.get('ord-ahmed-saeed-4')?.general_specs, 'ركنة بابل مكونة من 2.30 × 3.30');
+  assert.equal(byId.get('ord-ahmed-saeed-5')?.category, 'shoe_cabinet');
+  assert.equal(byId.get('ord-ahmed-saeed-5')?.general_specs, 'جزامة 1 م × 30 سم');
+  assert.equal(byId.get('ord-ahmed-saeed-6')?.category, 'shoe_cabinet');
+  assert.equal(byId.get('ord-ahmed-saeed-6')?.general_specs, 'مكتبة 2.07 عش النحل - بدون علبة + يونت متحرك');
+  assert.equal(byId.get('ord-ahmed-saeed-7')?.category, 'lazy_boy');
+  assert.equal(byId.get('ord-ahmed-saeed-7')?.general_specs, 'ليزي بوي');
+  for (const ord of ahmedSaeedOrders) {
+    assert.equal(ord.attachments?.length, 2, `Order ${ord.id} must have cropped line + full sheet`);
+  }
+
+  // Spot-check ا. يوسف رفعت محمد 4 orders (existing ليزي بوي + 3 newly added custom orders)
+  const youssefRefaatOrders = populated.filter((o) => o.customer_id === 'cust-youssef-refaat');
+  assert.equal(youssefRefaatOrders.length, 4, 'يوسف رفعت محمد must have 4 orders');
+  assert.equal(byId.get('ord-youssef-refaat-2')?.category, 'dining_room');
+  assert.equal(byId.get('ord-youssef-refaat-2')?.contract_date, '2026-02-07');
+  assert.equal(byId.get('ord-youssef-refaat-2')?.delivery_date, '2026-04-17');
+  assert.equal(byId.get('ord-youssef-refaat-2')?.attachments?.length, 5);
+  assert.ok(byId.get('ord-youssef-refaat-2')?.job_details?.fabric_source?.includes('ETRO [4]'));
+
+  assert.equal(byId.get('ord-youssef-refaat-3')?.category, 'master_bedroom');
+  assert.equal(byId.get('ord-youssef-refaat-3')?.contract_date, '2026-02-07');
+  assert.equal(byId.get('ord-youssef-refaat-3')?.delivery_date, '2026-04-17');
+  assert.equal(byId.get('ord-youssef-refaat-3')?.attachments?.length, 6);
+  assert.ok(byId.get('ord-youssef-refaat-3')?.job_details?.fabric_source?.includes('ALFA [1]'));
+
+  assert.equal(byId.get('ord-youssef-refaat-4')?.category, 'corner_sofa');
+  assert.equal(byId.get('ord-youssef-refaat-4')?.contract_date, '2026-02-07');
+  assert.equal(byId.get('ord-youssef-refaat-4')?.delivery_date, '2026-04-17');
+  assert.equal(byId.get('ord-youssef-refaat-4')?.attachments?.length, 1);
+  assert.ok(byId.get('ord-youssef-refaat-4')?.job_details?.fabric_source?.includes('ETRO [15]'));
+
+  // Spot-check محمد التميمى 5 orders
+  const tamimyOrders = populated.filter((o) => o.customer_id === 'cust-mohamed-tamimy');
+  assert.equal(tamimyOrders.length, 5, 'محمد التميمى must have 5 orders');
+  for (const ord of tamimyOrders) {
+    assert.equal(ord.contract_date, '2026-12-07');
+    assert.equal(ord.delivery_date, '2027-01-07');
+    assert.equal(ord.attachments?.length, 1);
+  }
+  assert.equal(byId.get('ord-tamimy-1')?.category, 'lazy_boy');
+  assert.equal(byId.get('ord-tamimy-2')?.category, 'living_room');
+  assert.equal(byId.get('ord-tamimy-3')?.category, 'dining_room');
+  assert.ok(byId.get('ord-tamimy-3')?.general_specs.includes('رمادى فاتح'));
+  assert.equal(byId.get('ord-tamimy-4')?.category, 'shoe_cabinet');
+  assert.ok(byId.get('ord-tamimy-4')?.job_details?.fabric_source?.includes('9199-#20'));
+  assert.equal(byId.get('ord-tamimy-5')?.category, 'corner_sofa');
+  assert.ok(byId.get('ord-tamimy-5')?.job_details?.fabric_source?.includes('9199-#18'));
+
+  // Spot-check ا. علاء زاهر محمد (3-page PDF + 4 attachments)
+  const alaaOrder = byId.get('ord-alaa-zaher-1');
+  assert.ok(alaaOrder, 'ord-alaa-zaher-1 must exist');
+  assert.equal(alaaOrder.category, 'corner_sofa');
+  assert.equal(alaaOrder.contract_date, '2026-11-18');
+  assert.equal(alaaOrder.delivery_date, '2027-01-10');
+  assert.equal(alaaOrder.attachments?.length, 4);
+  assert.ok(alaaOrder.attachments?.[0].file_url.includes('alaa_zaher_corner_page_01'));
+  assert.ok(alaaOrder.job_details?.fabric_source?.includes('ROKOKO [26]'));
+  assert.ok(alaaOrder.job_details?.fabric_source?.includes('ALFA [3]'));
+  assert.ok(alaaOrder.job_details?.installation_notes?.includes('20 سم'));
+
+  // Spot-check هانيه حاتم بركات 2 orders
+  const haniaOrders = populated.filter((o) => o.customer_id === 'cust-hania-barakat');
+  assert.equal(haniaOrders.length, 2, 'هانيه حاتم بركات must have 2 orders');
+  assert.equal(byId.get('ord-hania-barakat-1')?.category, 'master_bedroom');
+  assert.equal(byId.get('ord-hania-barakat-1')?.contract_date, '2026-12-11');
+  assert.equal(byId.get('ord-hania-barakat-1')?.delivery_date, '2027-02-11');
+  assert.ok(byId.get('ord-hania-barakat-1')?.general_specs.includes('موكا مكان الاحمر'));
+  assert.equal(byId.get('ord-hania-barakat-2')?.category, 'dining_room');
+  assert.equal(byId.get('ord-hania-barakat-2')?.contract_date, '2026-12-11');
+  assert.equal(byId.get('ord-hania-barakat-2')?.delivery_date, '2027-02-11');
+  assert.ok(byId.get('ord-hania-barakat-2')?.job_details?.fabric_source?.includes('LAZURDE15'));
+
+  // Spot-check ديفيد الفي دانيال 6 orders (4 existing + تكملة ركنة + 2 كمود)
+  const davidAlfyOrders = populated.filter((o) => o.customer_id === 'cust-david-alfy');
+  assert.equal(davidAlfyOrders.length, 6, 'ديفيد الفي دانيال must have 6 orders');
+  assert.equal(byId.get('ord-david-alfy-5')?.category, 'corner_sofa');
+  assert.equal(byId.get('ord-david-alfy-5')?.contract_date, '2026-11-16');
+  assert.equal(byId.get('ord-david-alfy-5')?.delivery_date, 'مع اول عربية');
+  assert.ok(byId.get('ord-david-alfy-5')?.job_details?.fabric_source?.includes('CHARM [7]'));
+  assert.equal(byId.get('ord-david-alfy-5')?.attachments?.length, 1);
+
+  assert.equal(byId.get('ord-david-alfy-6')?.category, 'youth_bedroom');
+  assert.equal(byId.get('ord-david-alfy-6')?.contract_date, '');
+  assert.equal(byId.get('ord-david-alfy-6')?.delivery_date, 'مع اول عربية');
+  assert.ok(byId.get('ord-david-alfy-6')?.job_details?.paint_details?.includes('قشرة جوز ترك بني'));
+  assert.equal(byId.get('ord-david-alfy-6')?.attachments?.length, 1);
 });
 
 test('buildRepairedBaselineOrderUpdate repairs broken/stale baseline records and preserves live workflow state', () => {

@@ -13,6 +13,7 @@ import {
   User,
   Phone,
   ArrowUpDown,
+  History,
 } from 'lucide-react';
 import { JobOrderPopulated, OrderStatus } from '../types';
 import { useAuth } from '../contexts/AuthContext';
@@ -36,6 +37,7 @@ interface DeliveriesViewProps {
   onBatchArchiveOrders: (ids: string[]) => Promise<void>;
   onUpdateStatus: (id: string, newStatus: OrderStatus) => Promise<void> | void;
   onNavigateToArchive: () => void;
+  onOpenLogisticsHistory?: () => void;
 }
 
 type DeliverySubFilter = 'all' | 'ready_to_archive' | 'unpaid' | 'missing_receipt';
@@ -48,6 +50,7 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
   onBatchArchiveOrders,
   onUpdateStatus,
   onNavigateToArchive,
+  onOpenLogisticsHistory,
 }) => {
   const { userProfile, hasPerm } = useAuth();
   const { confirmAction } = useFeedback();
@@ -236,6 +239,17 @@ export const DeliveriesView: React.FC<DeliveriesViewProps> = ({
             >
               <Archive className="w-4 h-4" />
               <span>أرشفة المكتملة ({metrics.readyCount})</span>
+            </button>
+          )}
+
+          {onOpenLogisticsHistory && (
+            <button
+              type="button"
+              onClick={onOpenLogisticsHistory}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold bg-white/10 hover:bg-white/20 text-white border border-white/20 transition-all cursor-pointer"
+            >
+              <History className="w-4 h-4 text-[#C6A355]" />
+              <span>سجل الحمولات والإقرارات</span>
             </button>
           )}
 

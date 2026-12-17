@@ -32,6 +32,10 @@ import {
   DeliveryReceiptRecord,
 } from '../types';
 import { PlannedOrderReceiptUpdate } from '../utils/deliveryReceiptLink';
+import {
+  sortDeliveryReceiptsChronologically,
+  sortTruckManifestsChronologically,
+} from '../utils/logisticsHistoryEngine';
 import { initialTruckManifests } from '../data/truckManifestData';
 import {
   buildRepairedBaselineOrderUpdate,
@@ -817,7 +821,7 @@ export function subscribeToTruckManifests(
           list.push({ ...raw, id } as TruckManifest);
         }
       });
-      callback(list);
+      callback(sortTruckManifestsChronologically(list, 'desc'));
     },
     (err) => {
       const wrapped = handleFirestoreError(err, OperationType.LIST, 'truck_manifests');
@@ -856,8 +860,7 @@ export function subscribeToDeliveryReceipts(
           list.push({ ...raw, id } as DeliveryReceiptRecord);
         }
       });
-      list.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
-      callback(list);
+      callback(sortDeliveryReceiptsChronologically(list, 'desc'));
     },
     (err) => {
       const wrapped = handleFirestoreError(err, OperationType.LIST, 'delivery_receipts');

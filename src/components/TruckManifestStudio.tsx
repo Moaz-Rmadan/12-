@@ -34,12 +34,15 @@ import {
   AlertCircle,
   HelpCircle,
   Package,
+  History,
 } from 'lucide-react';
 
 interface TruckManifestStudioProps {
   customers: Customer[];
   orders: JobOrderPopulated[];
   manifests?: TruckManifest[];
+  initialManifestId?: string;
+  onOpenLogisticsHistory?: () => void;
   onSaveManifestToDb?: (manifest: TruckManifest) => Promise<void>;
   onDeleteManifestFromDb?: (manifestId: string) => Promise<void>;
 }
@@ -48,6 +51,8 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
   customers,
   orders,
   manifests,
+  initialManifestId,
+  onOpenLogisticsHistory,
   onSaveManifestToDb,
   onDeleteManifestFromDb,
 }) => {
@@ -64,8 +69,14 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
 
   // Active Selected Manifest
   const [selectedManifestId, setSelectedManifestId] = useState<string>(
-    () => manifests?.[0]?.id || initialTruckManifests[0].id
+    () => initialManifestId || manifests?.[0]?.id || initialTruckManifests[0].id
   );
+
+  useEffect(() => {
+    if (initialManifestId && manifestsList.some((m) => m.id === initialManifestId)) {
+      setSelectedManifestId(initialManifestId);
+    }
+  }, [initialManifestId, manifestsList]);
 
   const activeManifest = useMemo(() => {
     return manifestsList.find((m) => m.id === selectedManifestId) || manifestsList[0] || initialTruckManifests[0];
@@ -705,6 +716,18 @@ export const TruckManifestStudio: React.FC<TruckManifestStudioProps> = ({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full md:w-auto pt-3 md:pt-0 border-t md:border-t-0 border-amber-800/60 shrink-0">
+          {onOpenLogisticsHistory && (
+            <button
+              type="button"
+              onClick={onOpenLogisticsHistory}
+              className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-sky-100 bg-white/10 border border-white/20 hover:bg-white/20 active:scale-95 transition-all cursor-pointer"
+              title="فتح سجل وبحث جميع الحمولات والإقرارات منذ بداية النظام"
+            >
+              <History className="w-3.5 h-3.5 text-amber-300" />
+              <span>السجل الشامل</span>
+            </button>
+          )}
+
           <button
             onClick={handleCreateNewTrip}
             className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-amber-200 bg-amber-950/80 border border-amber-800 hover:bg-amber-900 active:scale-95 transition-all cursor-pointer"

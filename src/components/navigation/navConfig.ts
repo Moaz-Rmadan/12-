@@ -18,6 +18,7 @@ import {
   Archive,
   Sliders,
   Calculator,
+  History,
   LucideIcon,
 } from 'lucide-react';
 
@@ -138,6 +139,13 @@ export const NAV_GROUPS: NavGroupConfig[] = [
         shortLabel: 'حمولة العربية',
         icon: Truck,
         description: 'كشف شحن البضائع وتسليمات السائقين',
+      },
+      {
+        id: 'logistics-history',
+        label: 'سجل وبحث الحمولات والإقرارات',
+        shortLabel: 'الحمولات والإقرارات',
+        icon: History,
+        description: 'البحث الشامل في جميع رحلات الشحن وإقرارات التسليم منذ بداية النظام',
       },
     ],
   },

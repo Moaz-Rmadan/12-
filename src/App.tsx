@@ -10,6 +10,7 @@ import { CustomersManager } from './components/CustomersManager';
 import { TemplateStudio } from './components/TemplateStudio';
 import { CustomerDeliveryReceiptView } from './components/CustomerDeliveryReceiptView';
 import { TruckManifestStudio } from './components/TruckManifestStudio';
+import { LogisticsHistoryHub } from './components/LogisticsHistoryHub';
 import { MonthlyDeliveredReport } from './components/MonthlyDeliveredReport';
 import { TopSellingModelsReport } from './components/TopSellingModelsReport';
 import { CriticalOverdueReport } from './components/CriticalOverdueReport';
@@ -234,6 +235,8 @@ function MainApp() {
   const [orderToEdit, setOrderToEdit] = useState<JobOrderPopulated | null>(null);
   const [selectedCustomerForReceiptId, setSelectedCustomerForReceiptId] = useState<string>('');
   const [selectedOrderForReceiptId, setSelectedOrderForReceiptId] = useState<string>('');
+  const [selectedReceiptIdForView, setSelectedReceiptIdForView] = useState<string>('');
+  const [selectedManifestIdForStudio, setSelectedManifestIdForStudio] = useState<string>('');
   const [selectedOrderForCostingId, setSelectedOrderForCostingId] = useState<string>('');
   const [smartSearchSeed, setSmartSearchSeed] = useState<SmartSearchSeed | null>(null);
 
@@ -947,6 +950,7 @@ function MainApp() {
 
   // Navigate directly to Customer Delivery Receipt linked to a specific order or customer
   const handleOpenDeliveryReceiptForOrder = (ord: JobOrderPopulated) => {
+    setSelectedReceiptIdForView('');
     setSelectedCustomerForReceiptId(ord.customer_id);
     setSelectedOrderForReceiptId(ord.id);
     setActiveTab('receipt');
@@ -1139,6 +1143,7 @@ function MainApp() {
             onOpenSmartSearch={handleOpenSmartSearch}
             onNavigateTab={(tab, contextId, orderId) => {
               if (tab === 'receipt') {
+                setSelectedReceiptIdForView('');
                 setSelectedCustomerForReceiptId(contextId || '');
                 setSelectedOrderForReceiptId(orderId || '');
               }
@@ -1212,6 +1217,7 @@ function MainApp() {
             onBatchArchiveOrders={handleBatchArchiveOrders}
             onUpdateStatus={handleUpdateStatus}
             onNavigateToArchive={() => setActiveTab('archive')}
+            onOpenLogisticsHistory={() => setActiveTab('logistics-history')}
           />
         )}
 
@@ -1236,6 +1242,7 @@ function MainApp() {
               setIsNewOrderModalOpen(true);
             }}
             onOpenDeliveryReceiptForCustomer={(cust) => {
+              setSelectedReceiptIdForView('');
               setSelectedCustomerForReceiptId(cust.id);
               setSelectedOrderForReceiptId('');
               setActiveTab('receipt');
@@ -1254,6 +1261,8 @@ function MainApp() {
             receipts={deliveryReceipts}
             initialCustomerId={selectedCustomerForReceiptId}
             initialOrderId={selectedOrderForReceiptId}
+            initialReceiptId={selectedReceiptIdForView}
+            onOpenLogisticsHistory={() => setActiveTab('logistics-history')}
             onIssueReceipt={handleIssueDeliveryReceipt}
             onDeleteReceipt={handleDeleteDeliveryReceipt}
             onSelectOrderForCard={(ord) => setSelectedOrderForCard(ord)}
@@ -1266,6 +1275,8 @@ function MainApp() {
             customers={customers}
             orders={orders}
             manifests={truckManifests}
+            initialManifestId={selectedManifestIdForStudio}
+            onOpenLogisticsHistory={() => setActiveTab('logistics-history')}
             onSaveManifestToDb={async (manifest) => {
               const saved = isDemoMode
                 ? manifest
@@ -1283,6 +1294,25 @@ function MainApp() {
               }
               setTruckManifests((prev) => (prev || []).filter((m) => m.id !== manifestId));
             }}
+          />
+        )}
+
+        {/* TAB 4-B: UNIFIED LOGISTICS & RECEIPTS HISTORY HUB */}
+        {activeTab === 'logistics-history' && (
+          <LogisticsHistoryHub
+            orders={orders}
+            manifests={truckManifests}
+            receipts={deliveryReceipts}
+            onSelectOrder={(ord) => setSelectedOrderForCard(ord)}
+            onOpenManifest={(manifestId) => {
+              setSelectedManifestIdForStudio(manifestId);
+              setActiveTab('truck-manifest');
+            }}
+            onOpenReceipt={(receiptId) => {
+              setSelectedReceiptIdForView(receiptId);
+              setActiveTab('receipt');
+            }}
+            onCreateReceiptForOrder={handleOpenDeliveryReceiptForOrder}
           />
         )}
 

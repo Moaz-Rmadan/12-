@@ -126,6 +126,7 @@ export const TAB_PERMISSION_MAP: Record<string, PermissionKey[]> = {
   'customers': ['customer:read'],
   'receipt': ['delivery:manage'],
   'truck-manifest': ['manifest:manage'],
+  'logistics-history': ['order:read', 'delivery:manage', 'manifest:manage'],
   'critical-report': ['order:read'],
   'top-models': ['dashboard:read'],
   'delivery-report': ['finance:read'],
